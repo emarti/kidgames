@@ -419,6 +419,24 @@ Agent checks should be limited to implementation confidence:
 - [ ] Confirm no existing game route/build wiring was accidentally removed.
 - [ ] Leave gameplay feel, visual readability, and multiplayer playtesting to the user unless explicitly requested.
 
+## Post-v1 - Kill Counts, Speed Modes, And Veteran Submarines
+
+- [x] Add server-authoritative per-player and bot kill counts for enemy resets.
+- [x] Show all connected player kill counts in a compact top-row display.
+- [x] Add a room-wide Fast/Slow movement setting; Fast preserves current tuning and Slow uses 60% vessel acceleration and maximum speed.
+- [x] Upgrade a player's submarine at 20 kills with 50% extra length, 15% extra height, 30% faster movement, and 30% shorter torpedo/missile reloads.
+- [x] Let veteran submarines ram smaller enemy submarines using wrap-aware server collision checks.
+- [x] Preserve kills through respawns and role changes, and clear them on Restart.
+- [x] Add a room-wide setup/pause option that enables or disables 20-kill submarine upgrades.
+
+Current defaults and rules:
+
+- `settings.speedMode` defaults to `fast`; `set_speed { mode: 'fast' | 'slow' }` changes it room-wide.
+- `settings.veteranUpgrades` defaults to `true`; `set_veteran_upgrades { enabled }` changes it room-wide and Restart preserves the selection.
+- Every enemy weapon reset or eligible ram awards one kill to its owner. Friendly and already-resetting targets never award kills.
+- Veteran status is derived from enabled veteran upgrades, submarine role, and `killCount >= 20`; disabling the option suppresses all bonuses without clearing kills.
+- Slow mode does not change weapon motion, sonar, cooldowns, or the server tick rate.
+
 ## Design Guardrails
 
 - Server owns movement, collisions, visibility, weapons, hits, cooldowns, and respawns.

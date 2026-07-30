@@ -191,6 +191,22 @@ export function createSubmarineHost() {
         break;
       }
 
+      case 'set_speed': {
+        const room = ws.room ? rooms.get(ws.room) : null;
+        if (room && Sim.setSpeedMode(room.state, msg.mode)) {
+          safeBroadcast(room, { type: 'state', state: room.state });
+        }
+        break;
+      }
+
+      case 'set_veteran_upgrades': {
+        const room = ws.room ? rooms.get(ws.room) : null;
+        if (room && Sim.setVeteranUpgradesEnabled(room.state, msg.enabled)) {
+          safeBroadcast(room, { type: 'state', state: room.state });
+        }
+        break;
+      }
+
       case 'add_bot': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (!room || !ws.playerId) break;

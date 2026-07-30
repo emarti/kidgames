@@ -4,6 +4,13 @@ const VISIBILITY_MODES = ['clear', 'low'];
 const PLAYER_IDS = [1, 2, 3, 4, 5, 6];
 const RELOAD_OPTIONS_MS = [2000, 5000, 10000];
 const DEFAULT_RELOAD_MS = 10000;
+const SPEED_MODES = ['fast', 'slow'];
+const SLOW_SPEED_SCALE = 0.6;
+const VETERAN_KILLS = 20;
+const VETERAN_LENGTH_SCALE = 1.5;
+const VETERAN_HEIGHT_SCALE = 1.15;
+const VETERAN_SPEED_SCALE = 1.3;
+const VETERAN_RELOAD_SCALE = 0.7;
 
 const TEAM_COLORS = {
   red: '#ff4d4d',
@@ -219,6 +226,7 @@ function makePlayer(playerId) {
     vy: 0,
     heading: spawn.heading,
     resettingUntil: 0,
+    killCount: 0,
     fireReadyAt: 0,
     sonarReadyAt: 0,
     missileReadyAt: 0,
@@ -249,6 +257,8 @@ export function newGameState() {
       wrapX: true,
       showBubbles: true,
       reloadMs: DEFAULT_RELOAD_MS,
+      speedMode: 'fast',
+      veteranUpgrades: true,
     },
     visibilityMode: 'low',
     world: { ...WORLD },
@@ -274,7 +284,10 @@ export function setPlayerConnected(state, playerId, connected) {
   if (!player) return;
   player.connected = Boolean(connected);
   clearBotState(player);
-  if (connected) player.paused = true;
+  if (connected) {
+    player.paused = true;
+    player.killCount = 0;
+  }
   player.input = makePlayer(playerId).input;
   player.lastFireInput = false;
   player.lastSonarInput = false;
@@ -307,6 +320,8 @@ export function restart(state) {
     wrapX: previousSettings?.wrapX !== false,
     showBubbles: previousSettings?.showBubbles !== false,
     reloadMs: normalizeReloadMs(previousSettings?.reloadMs),
+    speedMode: normalizeSpeedMode(previousSettings?.speedMode),
+    veteranUpgrades: previousSettings?.veteranUpgrades !== false,
   };
   for (const pid of PLAYER_IDS) {
     const prev = previousPlayers[pid];
@@ -473,6 +488,19 @@ export function setReloadMs(state, ms) {
   return true;
 }
 
+export function setSpeedMode(state, mode) {
+  if (!SPEED_MODES.includes(mode)) return false;
+  state.settings = normalizeSettings(state.settings);
+  state.settings.speedMode = mode;
+  return true;
+}
+
+export function setVeteranUpgradesEnabled(state, enabled) {
+  state.settings = normalizeSettings(state.settings);
+  state.settings.veteranUpgrades = Boolean(enabled);
+  return true;
+}
+
 export function selectTeam(state, playerId, team) {
   if (!TEAMS.includes(team)) return false;
   const player = state.players[playerId];
@@ -520,6 +548,7 @@ export function step(state, now = Date.now()) {
       handleAltFireInput(state, player, now);
       handleSonarInput(state, player, now);
     }
+    stepSubmarineRamming(state, now);
     stepWeapons(state, now);
   }
   stepBubbles(state, now);
@@ -549,6 +578,7 @@ function prepareBotPlayer(player, playerId, role, team, difficulty) {
   player.vy = 0;
   player.heading = spawn.heading;
   player.resettingUntil = 0;
+  player.killCount = 0;
   player.fireReadyAt = 0;
   player.sonarReadyAt = 0;
   player.missileReadyAt = 0;
@@ -592,12 +622,18 @@ function normalizeSettings(settings) {
     wrapX: settings?.wrapX !== false,
     showBubbles: settings?.showBubbles !== false,
     reloadMs: normalizeReloadMs(settings?.reloadMs),
+    speedMode: normalizeSpeedMode(settings?.speedMode),
+    veteranUpgrades: settings?.veteranUpgrades !== false,
   };
 }
 
 function normalizeReloadMs(ms) {
   const reloadMs = Number(ms);
   return RELOAD_OPTIONS_MS.includes(reloadMs) ? reloadMs : DEFAULT_RELOAD_MS;
+}
+
+function normalizeSpeedMode(mode) {
+  return SPEED_MODES.includes(mode) ? mode : 'fast';
 }
 
 function hasActivePlayers(state) {
@@ -630,9 +666,11 @@ function clampNumber(value, min, max, fallback) {
 function stepBoat(state, player) {
   const input = player.input ?? {};
   const throttle = clampNumber(input.throttle, -1, 1, 0);
-  player.vx += throttle * BOAT.accel * DT;
+  const speedScale = roomSpeedScale(state);
+  player.vx += throttle * BOAT.accel * speedScale * DT;
   player.vx *= BOAT.damping;
-  player.vx = clampNumber(player.vx, -BOAT.maxSpeed, BOAT.maxSpeed, 0);
+  const maxSpeed = BOAT.maxSpeed * speedScale;
+  player.vx = clampNumber(player.vx, -maxSpeed, maxSpeed, 0);
   player.vy = 0;
   if (Math.abs(player.vx) > 4) player.heading = player.vx >= 0 ? 0 : Math.PI;
 
@@ -644,9 +682,10 @@ function stepBoat(state, player) {
 
 function stepSubmarine(state, player, now) {
   const input = player.input ?? {};
+  const speedScale = roomSpeedScale(state) * (isVeteranSubmarine(state, player) ? VETERAN_SPEED_SCALE : 1);
   const surfacedAmount = 1 - clampNumber((player.y - SUB.surfacedY) / SUB.surfaceBand, 0, 1, 1);
-  const maxSpeed = lerp(SUB.maxSubmerged, SUB.maxSurfaced, surfacedAmount);
-  const moveAccel = lerp(SUB.accelSubmerged, SUB.accelSurfaced, surfacedAmount);
+  const maxSpeed = lerp(SUB.maxSubmerged, SUB.maxSurfaced, surfacedAmount) * speedScale;
+  const moveAccel = lerp(SUB.accelSubmerged, SUB.accelSurfaced, surfacedAmount) * speedScale;
 
   const throttle = clampNumber(input.throttle, -1, 1, 0);
   player.vx += throttle * moveAccel * DT;
@@ -656,13 +695,14 @@ function stepSubmarine(state, player, now) {
 
   const dive = clampNumber(input.dive, -1, 1, 0);
   const diveBoost = dive > 0 && isAtPeriscopeDepth(player) ? SUB.periscopeDiveBoost : 1;
-  player.vy += dive * SUB.diveAccel * diveBoost * DT;
+  player.vy += dive * SUB.diveAccel * diveBoost * speedScale * DT;
   player.vy *= SUB.verticalDamping;
-  player.vy = clampNumber(player.vy, -SUB.maxDiveSpeed, SUB.maxDiveSpeed, 0);
+  const maxDiveSpeed = SUB.maxDiveSpeed * speedScale;
+  player.vy = clampNumber(player.vy, -maxDiveSpeed, maxDiveSpeed, 0);
 
   player.x += player.vx * DT;
   player.y += player.vy * DT;
-  clampToWorld(state, player, WORLD.vehicleLength * 0.5, false);
+  clampToWorld(state, player, playerVehicleMargin(state, player), false);
   clearRespawnHiddenOnMotion(player, throttle);
 
   if (state.settings?.showBubbles !== false && Math.abs(dive) > 0.15 && state.tick % 3 === 0) {
@@ -920,10 +960,10 @@ function handleFireInput(state, player, now) {
 
   if (player.role === 'destroyer') {
     spawnDepthCharge(state, player, now);
-    player.fireReadyAt = now + reloadMs(state);
+    player.fireReadyAt = now + playerReloadMs(state, player);
   } else {
     spawnTorpedo(state, player, now);
-    player.fireReadyAt = now + reloadMs(state);
+    player.fireReadyAt = now + playerReloadMs(state, player);
   }
   player.respawnHidden = false;
   markNoisy(player, now, 1800, 'fire');
@@ -937,7 +977,7 @@ function handleAltFireInput(state, player, now) {
   if (!isNewPress || now < (player.missileReadyAt ?? 0)) return;
 
   spawnMissile(state, player, now);
-  player.missileReadyAt = now + reloadMs(state);
+  player.missileReadyAt = now + playerReloadMs(state, player);
   player.respawnHidden = false;
   markNoisy(player, now, 1800, 'missile');
 }
@@ -965,7 +1005,8 @@ function handleSonarInput(state, player, now) {
 
 function spawnTorpedo(state, player, now) {
   const dir = Math.cos(player.heading ?? 0) >= 0 ? 1 : -1;
-  const x = player.x + dir * TORPEDO.spawnOffset;
+  const spawnOffset = TORPEDO.spawnOffset * (isVeteranSubmarine(state, player) ? VETERAN_LENGTH_SCALE : 1);
+  const x = player.x + dir * spawnOffset;
   const wrapX = Boolean(state.settings?.wrapX);
   state.torpedoes.push({
     id: nextEntityId(state, 't'),
@@ -1161,7 +1202,7 @@ function findHitTarget(state, projectile, targetRole) {
 }
 
 function projectileHitsTarget(state, projectile, target) {
-  const size = targetHitSize(target);
+  const size = targetHitSize(state, target);
   const hitRadius = projectile.radius ?? 30;
   const heading = target.heading ?? 0;
   const cos = Math.cos(heading);
@@ -1178,14 +1219,22 @@ function projectileHitsTarget(state, projectile, target) {
   return outsideX * outsideX + outsideY * outsideY <= hitRadius * hitRadius;
 }
 
-function targetHitSize(target) {
+function targetHitSize(state, target) {
   if (normalizeRole(target.role) === 'destroyer') {
     return { halfLength: 72, halfHeight: 15 };
   }
-  return { halfLength: 72, halfHeight: 18 };
+  return {
+    halfLength: 72 * (isVeteranSubmarine(state, target) ? VETERAN_LENGTH_SCALE : 1),
+    halfHeight: 18 * (isVeteranSubmarine(state, target) ? VETERAN_HEIGHT_SCALE : 1),
+  };
 }
 
 function hitPlayer(state, target, projectile, now) {
+  if (target.resettingUntil) return false;
+  const owner = state.players?.[projectile.owner];
+  if (owner && owner.id !== target.id && owner.team !== target.team) {
+    owner.killCount = Math.max(0, Number(owner.killCount) || 0) + 1;
+  }
   state.hitEffects.push({
     id: nextEntityId(state, 'h'),
     targetId: target.id,
@@ -1204,6 +1253,38 @@ function hitPlayer(state, target, projectile, now) {
   target.lastSonarInput = false;
   target.lastAltFireInput = false;
   markNoisy(target, now, HIT_RESET_MS, 'hit');
+  return true;
+}
+
+function stepSubmarineRamming(state, now) {
+  const submarines = Object.values(state.players ?? {}).filter((player) => (
+    player.connected
+    && !player.paused
+    && !player.resettingUntil
+    && normalizeRole(player.role) === 'submarine'
+  ));
+  for (let i = 0; i < submarines.length; i += 1) {
+    for (let j = i + 1; j < submarines.length; j += 1) {
+      const a = submarines[i];
+      const b = submarines[j];
+      if (a.team === b.team || a.resettingUntil || b.resettingUntil) continue;
+      const aVeteran = isVeteranSubmarine(state, a);
+      const bVeteran = isVeteranSubmarine(state, b);
+      if (aVeteran === bVeteran || !submarineHullsOverlap(state, a, b)) continue;
+      const attacker = aVeteran ? a : b;
+      const target = aVeteran ? b : a;
+      hitPlayer(state, target, { owner: attacker.id }, now);
+    }
+  }
+}
+
+function submarineHullsOverlap(state, a, b) {
+  const aSize = targetHitSize(state, a);
+  const bSize = targetHitSize(state, b);
+  const dx = Math.abs(wrappedDelta(a.x - b.x, WORLD.w, state.settings?.wrapX));
+  const dy = Math.abs(a.y - b.y);
+  return dx <= aSize.halfLength + bSize.halfLength
+    && dy <= aSize.halfHeight + bSize.halfHeight;
 }
 
 function stepHitEffects(state, now) {
@@ -1306,6 +1387,24 @@ function markNoisy(player, now, durationMs, reason) {
 
 function reloadMs(state) {
   return normalizeReloadMs(state.settings?.reloadMs);
+}
+
+function playerReloadMs(state, player) {
+  return reloadMs(state) * (isVeteranSubmarine(state, player) ? VETERAN_RELOAD_SCALE : 1);
+}
+
+function roomSpeedScale(state) {
+  return normalizeSpeedMode(state.settings?.speedMode) === 'slow' ? SLOW_SPEED_SCALE : 1;
+}
+
+function isVeteranSubmarine(state, player) {
+  return state.settings?.veteranUpgrades !== false
+    && normalizeRole(player?.role) === 'submarine'
+    && (Number(player?.killCount) || 0) >= VETERAN_KILLS;
+}
+
+function playerVehicleMargin(state, player) {
+  return WORLD.vehicleLength * 0.5 * (isVeteranSubmarine(state, player) ? VETERAN_LENGTH_SCALE : 1);
 }
 
 function sonarRadiusFor(player) {
