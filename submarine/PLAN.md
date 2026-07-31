@@ -437,6 +437,19 @@ Current defaults and rules:
 - Veteran status is derived from enabled veteran upgrades, submarine role, and `killCount >= 20`; disabling the option suppresses all bonuses without clearing kills.
 - Slow mode does not change weapon motion, sonar, cooldowns, or the server tick rate.
 
+## Post-v1 - Network Snapshot Optimization
+
+- [x] Keep the authoritative simulation at 20 Hz while reducing active snapshots to 10 Hz.
+- [x] Send immutable world/team metadata only when joining a room.
+- [x] Project compact client-facing player, vessel, contact, and entity fields instead of broadcasting raw simulation state.
+- [x] Stop periodic snapshot traffic while no player or bot is actively running.
+- [x] Remove hidden enemy coordinates from low-visibility wire payloads and obfuscate ping/shadow contacts server-side.
+- [x] Filter bubbles and sonar rings before sending them to fog-mode clients.
+- [x] Add input sequence numbers and server acknowledgements.
+- [x] Add client-side velocity extrapolation for exact vessels and moving weapons, capped at 200ms.
+
+Measured ordinary two-player fog snapshot after projection: about `1.4 KB` at 10 Hz versus about `5.6 KB` at 20 Hz for raw state, an approximately 87% byte-rate reduction in the deterministic measurement.
+
 ## Design Guardrails
 
 - Server owns movement, collisions, visibility, weapons, hits, cooldowns, and respawns.

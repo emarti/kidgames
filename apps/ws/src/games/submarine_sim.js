@@ -523,7 +523,137 @@ export function applyInput(state, playerId, input = {}) {
     altFire: Boolean(input.altFire),
     sonar: Boolean(input.sonar),
   };
+  player.lastProcessedInputSeq = Math.max(
+    Number(player.lastProcessedInputSeq) || 0,
+    Number(input.seq) || 0,
+  );
   return true;
+}
+
+export function hasRunningPlayers(state) {
+  return hasActivePlayers(state);
+}
+
+export function staticClientState(state) {
+  return {
+    world: state.world,
+    teams: state.teams,
+    roles: state.roles,
+    teamColors: state.teamColors,
+  };
+}
+
+export function clientSnapshot(state, viewerTeam, serverTime = Date.now(), seq = 0, viewerPlayerId = null) {
+  const players = {};
+  const vessels = {};
+  const contacts = {};
+  const inputAcks = {};
+  const low = state.visibilityMode === 'low';
+  for (const player of Object.values(state.players ?? {})) {
+    players[player.id] = {
+      id: player.id,
+      connected: player.connected,
+      bot: player.bot,
+      botDifficulty: player.botDifficulty,
+      paused: player.paused,
+      role: player.role,
+      team: player.team,
+      color: player.color,
+      killCount: player.killCount,
+    };
+    inputAcks[player.id] = Number(player.lastProcessedInputSeq) || 0;
+    if (!player.connected) continue;
+    const contact = state.visibility?.teams?.[viewerTeam]?.contacts?.[player.id] ?? { strength: 0, level: 'hidden' };
+    const exact = !low || player.team === viewerTeam || contact.level === 'exact';
+    if (exact) {
+      vessels[player.id] = projectVessel(player);
+    } else if (contact.level === 'ping' || contact.level === 'shadow') {
+      contacts[player.id] = obfuscatedContact(state, viewerTeam, player, contact, serverTime);
+    }
+  }
+  const bubbles = low
+    ? (state.bubbles ?? []).filter((bubble) => state.players?.[bubble.owner]?.team === viewerTeam)
+    : (state.bubbles ?? []);
+  const pulses = (state.pulses ?? []).filter((pulse) => pulseVisibleToViewer(
+    state, pulse, viewerTeam, viewerPlayerId,
+  ));
+  return {
+    seq,
+    serverTime,
+    tick: state.tick,
+    paused: state.paused,
+    reasonPaused: state.reasonPaused,
+    settings: state.settings,
+    visibilityMode: state.visibilityMode,
+    players,
+    vessels,
+    contacts,
+    entities: {
+      torpedoes: (state.torpedoes ?? []).map(projectProjectile),
+      depthCharges: (state.depthCharges ?? []).map(projectProjectile),
+      missiles: (state.missiles ?? []).map(projectProjectile),
+      pulses: pulses.map(projectPulse),
+      bubbles: bubbles.map(projectBubble),
+      hitEffects: (state.hitEffects ?? []).map(projectHitEffect),
+    },
+    inputAcks,
+  };
+}
+
+function projectVessel(player) {
+  return {
+    id: player.id, x: player.x, y: player.y, vx: player.vx, vy: player.vy,
+    heading: player.heading, resettingUntil: player.resettingUntil,
+    respawnHidden: player.respawnHidden, fireReadyAt: player.fireReadyAt,
+    sonarReadyAt: player.sonarReadyAt, missileReadyAt: player.missileReadyAt,
+  };
+}
+
+function projectProjectile(entity) {
+  const { id, x, y, vx, vy, heading, radius, blastRadius, phase, bornAt, lifeMs, explodedAt, wrapX } = entity;
+  return { id, x, y, vx, vy, heading, radius, blastRadius, phase, bornAt, lifeMs, explodedAt, wrapX };
+}
+
+function projectPulse(pulse) {
+  const { id, team, x, y, bornAt, lifeMs, revealUntil, maxRadius } = pulse;
+  return { id, team, x, y, bornAt, lifeMs, revealUntil, maxRadius };
+}
+
+function projectBubble(bubble) {
+  const { id, owner, x, y, vx, vy, radius, bornAt, lifeMs } = bubble;
+  return { id, owner, x, y, vx, vy, radius, bornAt, lifeMs };
+}
+
+function projectHitEffect(effect) {
+  const { id, targetId, x, y, team, bornAt, lifeMs } = effect;
+  return { id, targetId, x, y, team, bornAt, lifeMs };
+}
+
+function pulseVisibleToViewer(state, pulse, viewerTeam, viewerPlayerId) {
+  if (pulse.team === viewerTeam) return true;
+  const radius = pulse.maxRadius ?? SONAR.maxRadius;
+  const viewer = state.players?.[viewerPlayerId];
+  return Boolean(viewer?.connected && distanceBetween(viewer, pulse, state) <= radius);
+}
+
+function obfuscatedContact(state, viewerTeam, player, contact, serverTime) {
+  const cell = contact.level === 'ping' ? 100 : 40;
+  const bucket = Math.floor(serverTime / 1000);
+  const seed = hashContact(`${viewerTeam}:${player.id}:${bucket}`);
+  const jitterX = ((seed & 255) / 255 - 0.5) * cell;
+  const jitterY = (((seed >>> 8) & 255) / 255 - 0.5) * cell;
+  const x = wrapCoordinate(Math.round(player.x / cell) * cell + jitterX, state.world.w);
+  const y = clampNumber(Math.round(player.y / cell) * cell + jitterY, 0, state.world.h, player.y);
+  return { playerId: player.id, strength: contact.strength, level: contact.level, x, y };
+}
+
+function hashContact(value) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
 }
 
 export function step(state, now = Date.now()) {

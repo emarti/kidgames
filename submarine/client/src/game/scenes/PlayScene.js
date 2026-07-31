@@ -42,6 +42,7 @@ export default class PlayScene extends Phaser.Scene {
     this.touchControlsEnabled = false;
     this.seenHitEffects = new Set();
     this.renderTime = 0;
+    this.inputSeq = 0;
   }
 
   create() {
@@ -330,7 +331,7 @@ export default class PlayScene extends Phaser.Scene {
   }
 
   draw() {
-    const state = this.state;
+    const state = this.predictedRenderState(this.state);
     const g = this.gfx;
     const { width, height } = this.scale;
     this.renderTime = this.time.now;
@@ -389,6 +390,47 @@ export default class PlayScene extends Phaser.Scene {
 
     if (!wrapX) this.drawWorldEdges(g, world, cameraX, scale, width, height);
     this.drawWorldFrame(g, width, height);
+  }
+
+  predictedRenderState(state) {
+    if (!state?.serverTime) return state;
+    const dt = clamp((Date.now() - state.serverTime) / 1000, 0, 0.2);
+    const world = state.world ?? { w: 1800, h: 1200 };
+    const wrapX = Boolean(state.settings?.wrapX);
+    const players = {};
+    const localId = Number(this.game.net.playerId);
+    const keyboard = this.keyboardInput();
+    for (const [id, player] of Object.entries(state.players ?? {})) {
+      if (!Number.isFinite(player.x) || player.contactOnly) {
+        players[id] = player;
+        continue;
+      }
+      let x = player.x + (player.vx ?? 0) * dt;
+      let y = player.y + (player.vy ?? 0) * dt;
+      if (Number(id) === localId && !player.paused && !player.resettingUntil) {
+        const speedMode = state.settings?.speedMode === 'slow' ? 0.6 : 1;
+        const veteran = isVeteranSubmarineClient(state, player) ? 1.3 : 1;
+        const accel = player.role === 'destroyer' ? 135 : (player.y <= (world.waterlineY ?? 240) + 90 ? 172 : 99);
+        x += 0.5 * keyboard.throttle * accel * speedMode * veteran * dt * dt;
+        if (player.role !== 'destroyer') {
+          y += 0.5 * keyboard.dive * 46 * speedMode * veteran * dt * dt;
+        }
+      }
+      if (wrapX) x = wrapCoordinateClient(x, world.w);
+      players[id] = { ...player, x, y };
+    }
+    const extrapolate = (entity) => ({
+      ...entity,
+      x: (entity.x ?? 0) + (entity.vx ?? 0) * dt,
+      y: (entity.y ?? 0) + (entity.vy ?? 0) * dt,
+    });
+    return {
+      ...state,
+      players,
+      torpedoes: (state.torpedoes ?? []).map(extrapolate),
+      depthCharges: (state.depthCharges ?? []).map(extrapolate),
+      missiles: (state.missiles ?? []).map((entity) => entity.phase === 'blast' ? entity : extrapolate(entity)),
+    };
   }
 
   shouldDrawBubble(bubble, state, me) {
@@ -1147,7 +1189,8 @@ export default class PlayScene extends Phaser.Scene {
     if (now - this.lastInputSentAt < 70) return;
     this.lastSentInput = encoded;
     this.lastInputSentAt = now;
-    this.game.net.send('input', input);
+    this.inputSeq += 1;
+    this.game.net.send('input', { ...input, seq: this.inputSeq });
   }
 
   keyboardInput() {

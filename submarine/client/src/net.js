@@ -8,6 +8,8 @@ export class Net extends EventTarget {
     this.playerId = null;
     this.roomId = null;
     this.latestState = null;
+    this.staticState = null;
+    this.latestSnapshot = null;
   }
 
   connect() {
@@ -95,8 +97,15 @@ export class Net extends EventTarget {
     if (msg.type === 'room_joined') {
       this.roomId = msg.roomId;
       this.playerId = msg.playerId;
-      if (msg.state) this.latestState = msg.state;
+      this.staticState = msg.staticState ?? this.staticState;
+      if (msg.snapshot) this._applySnapshot(msg.snapshot);
+      else if (msg.state) this.latestState = msg.state;
       this.dispatchEvent(new CustomEvent('room_joined', { detail: msg }));
+      return;
+    }
+    if (msg.type === 'snapshot') {
+      const state = this._applySnapshot(msg.snapshot);
+      this.dispatchEvent(new CustomEvent('state', { detail: state }));
       return;
     }
     if (msg.type === 'state') {
@@ -111,5 +120,58 @@ export class Net extends EventTarget {
     if (msg.type === 'error') {
       this.dispatchEvent(new CustomEvent('net_error', { detail: msg.message }));
     }
+  }
+
+  _applySnapshot(snapshot) {
+    const entities = snapshot.entities ?? {};
+    const players = {};
+    for (const [id, metadata] of Object.entries(snapshot.players ?? {})) {
+      const vessel = snapshot.vessels?.[id];
+      const contact = snapshot.contacts?.[id];
+      players[id] = vessel
+        ? { ...metadata, ...vessel }
+        : contact ? { ...metadata, x: contact.x, y: contact.y, contactOnly: true } : metadata;
+    }
+    const contacts = {};
+    for (const [id, player] of Object.entries(snapshot.players ?? {})) {
+      const exact = snapshot.vessels?.[id];
+      const approximate = snapshot.contacts?.[id];
+      contacts[id] = exact
+        ? { strength: 1, level: 'exact' }
+        : approximate
+          ? { strength: approximate.strength, level: approximate.level }
+          : { strength: 0, level: 'hidden' };
+    }
+    this.latestSnapshot = snapshot;
+    this.latestState = {
+      ...(this.staticState ?? {}),
+      tick: snapshot.tick,
+      paused: snapshot.paused,
+      reasonPaused: snapshot.reasonPaused,
+      settings: snapshot.settings,
+      visibilityMode: snapshot.visibilityMode,
+      players,
+      torpedoes: entities.torpedoes ?? [],
+      depthCharges: entities.depthCharges ?? [],
+      missiles: entities.missiles ?? [],
+      pulses: entities.pulses ?? [],
+      bubbles: entities.bubbles ?? [],
+      hitEffects: entities.hitEffects ?? [],
+      visibility: { mode: snapshot.visibilityMode, teams: this._localVisibility(contacts, players) },
+      serverTime: snapshot.serverTime,
+      snapshotSeq: snapshot.seq,
+      inputAcks: snapshot.inputAcks ?? {},
+    };
+    return this.latestState;
+  }
+
+  _localVisibility(contacts, players) {
+    const teams = {};
+    for (const team of this.staticState?.teams ?? ['red', 'white', 'blue', 'yellow']) {
+      teams[team] = { contacts: {} };
+    }
+    const localTeam = players?.[this.playerId]?.team;
+    if (localTeam && teams[localTeam]) teams[localTeam].contacts = contacts;
+    return teams;
   }
 }

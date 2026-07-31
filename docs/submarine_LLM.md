@@ -28,9 +28,10 @@ Infrastructure:
 ## Core loop
 
 - Host tick: every 50ms.
-- Server calls `Sim.step(state, now)` and broadcasts `{ type: "state", state }`.
+- Server calls `Sim.step(state, now)` at 20 Hz and sends compact client-specific snapshots at 10 Hz while play is active. Paused rooms send only in response to state-changing messages.
 - `step()` increments `state.tick`, applies movement/firing for non-paused connected players, clamps or wraps vehicles depending on room settings, advances weapons, handles hits/resets, and updates transient effects.
-- Clients render server state and send intent only.
+- Immutable world/team metadata is sent once in `room_joined.staticState`; recurring snapshots omit it and all server-only player/bot fields.
+- Clients render authoritative snapshots with velocity-based extrapolation capped at 200ms and send sequenced intent only.
 
 ## Protocol
 
@@ -78,10 +79,15 @@ Client controls:
 
 Server to client:
 - `hello_ack { gameId }`
-- `room_joined { roomId, playerId, state }`
+- `room_joined { roomId, playerId, staticState, snapshot }`
 - `room_list { rooms }`
-- `state { state }`
+- `snapshot { snapshot }`
 - `error { message }`
+
+Snapshot privacy:
+- Low-visibility snapshots are personalized. Teammates and exact enemy contacts include vessel kinematics; ping/shadow contacts include only server-quantized and jittered approximate positions; hidden enemies are omitted.
+- Enemy bubbles and out-of-range enemy sonar rings are omitted on the wire. Readable weapons and hit effects remain shared gameplay cues.
+- Client input includes a monotonic `seq`; snapshots include `inputAcks`.
 
 ## State shape
 

@@ -1,6 +1,6 @@
 import * as Sim from './submarine_sim.js';
 import { normalizeRoomCode } from '../shared.js';
-import { countConnectedPlayers, generateRoomIdUnique, nowMs, safeBroadcast, send } from './room_utils.js';
+import { countConnectedPlayers, generateRoomIdUnique, nowMs, send } from './room_utils.js';
 
 export function createSubmarineHost() {
   const rooms = new Map(); // roomId -> { id, state, clients: [], updatedAt }
@@ -18,8 +18,10 @@ export function createSubmarineHost() {
       }
 
       room.updatedAt = now;
-      const didUpdate = Sim.step(room.state, now);
-      if (didUpdate) safeBroadcast(room, { type: 'state', state: room.state });
+      Sim.step(room.state, now);
+      if (Sim.hasRunningPlayers(room.state) && room.state.tick % 2 === 0) {
+        broadcastSnapshot(room, now);
+      }
     }
 
     for (const id of toDelete) {
@@ -33,6 +35,41 @@ export function createSubmarineHost() {
     ws.playerId = null;
   }
 
+  function snapshotFor(room, ws, now = nowMs()) {
+    const team = room.state.players?.[ws.playerId]?.team ?? 'red';
+    room.snapshotSeq = (room.snapshotSeq ?? 0) + 1;
+    return Sim.clientSnapshot(room.state, team, now, room.snapshotSeq, ws.playerId);
+  }
+
+  function sendJoined(ws, room) {
+    send(ws, {
+      type: 'room_joined',
+      roomId: room.id,
+      playerId: ws.playerId,
+      staticState: Sim.staticClientState(room.state),
+      snapshot: snapshotFor(room, ws),
+    });
+  }
+
+  function broadcastSnapshot(room, now = nowMs()) {
+    const byTeam = new Map();
+    for (const client of room.clients) {
+      if (client.readyState !== 1 || !client.playerId) continue;
+      const team = room.state.players?.[client.playerId]?.team ?? 'red';
+      const cacheKey = `${team}:${client.playerId}`;
+      let data = byTeam.get(cacheKey);
+      if (!data) {
+        room.snapshotSeq = (room.snapshotSeq ?? 0) + 1;
+        data = JSON.stringify({
+          type: 'snapshot',
+          snapshot: Sim.clientSnapshot(room.state, team, now, room.snapshotSeq, client.playerId),
+        });
+        byTeam.set(cacheKey, data);
+      }
+      client.send(data);
+    }
+  }
+
   function onClose(ws) {
     if (!ws.room) return;
     const room = rooms.get(ws.room);
@@ -41,7 +78,7 @@ export function createSubmarineHost() {
     room.clients = room.clients.filter((client) => client !== ws);
     if (ws.playerId) Sim.setPlayerConnected(room.state, ws.playerId, false);
     room.updatedAt = nowMs();
-    safeBroadcast(room, { type: 'state', state: room.state });
+    broadcastSnapshot(room);
 
     ws.room = null;
     ws.playerId = null;
@@ -68,7 +105,7 @@ export function createSubmarineHost() {
         ws.playerId = 1;
         Sim.setPlayerConnected(state, 1, true);
 
-        send(ws, { type: 'room_joined', roomId, playerId: 1, state });
+        sendJoined(ws, room);
         break;
       }
 
@@ -87,7 +124,7 @@ export function createSubmarineHost() {
 
         if (room.clients.includes(ws) && ws.playerId) {
           ws.room = roomId;
-          send(ws, { type: 'room_joined', roomId, playerId: ws.playerId, state: room.state });
+          sendJoined(ws, room);
           return;
         }
 
@@ -103,8 +140,8 @@ export function createSubmarineHost() {
         ws.room = roomId;
         ws.playerId = pid;
         Sim.setPlayerConnected(room.state, pid, true);
-        send(ws, { type: 'room_joined', roomId, playerId: pid, state: room.state });
-        safeBroadcast(room, { type: 'state', state: room.state });
+        sendJoined(ws, room);
+        broadcastSnapshot(room);
         break;
       }
 
@@ -112,7 +149,7 @@ export function createSubmarineHost() {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId) {
           Sim.pauseGame(room.state, ws.playerId);
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -121,7 +158,7 @@ export function createSubmarineHost() {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId) {
           Sim.resumeGame(room.state, ws.playerId);
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -130,7 +167,7 @@ export function createSubmarineHost() {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room) {
           Sim.restart(room.state);
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -138,7 +175,7 @@ export function createSubmarineHost() {
       case 'select_role': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId && Sim.selectRole(room.state, ws.playerId, msg.role)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -146,7 +183,7 @@ export function createSubmarineHost() {
       case 'select_team': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId && Sim.selectTeam(room.state, ws.playerId, msg.team)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -154,7 +191,7 @@ export function createSubmarineHost() {
       case 'select_visibility': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.selectVisibilityMode(room.state, msg.mode)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -162,7 +199,7 @@ export function createSubmarineHost() {
       case 'set_fog': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.selectVisibilityMode(room.state, msg.enabled ? 'low' : 'clear')) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -170,7 +207,7 @@ export function createSubmarineHost() {
       case 'set_wrap': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setWrapEnabled(room.state, msg.enabled)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -178,7 +215,7 @@ export function createSubmarineHost() {
       case 'set_bubbles': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setBubblesEnabled(room.state, msg.enabled)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -186,7 +223,7 @@ export function createSubmarineHost() {
       case 'set_reload': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setReloadMs(room.state, msg.ms)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -194,7 +231,7 @@ export function createSubmarineHost() {
       case 'set_speed': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setSpeedMode(room.state, msg.mode)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -202,7 +239,7 @@ export function createSubmarineHost() {
       case 'set_veteran_upgrades': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setVeteranUpgradesEnabled(room.state, msg.enabled)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -212,7 +249,7 @@ export function createSubmarineHost() {
         if (!room || !ws.playerId) break;
         const playerId = Sim.addBot(room.state, msg);
         if (playerId) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         } else {
           send(ws, { type: 'error', message: 'No empty computer slot' });
         }
@@ -222,7 +259,7 @@ export function createSubmarineHost() {
       case 'remove_bot': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId && Sim.removeBot(room.state, msg.playerId)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
@@ -230,7 +267,7 @@ export function createSubmarineHost() {
       case 'configure_bot': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && ws.playerId && Sim.configureBot(room.state, msg.playerId, msg)) {
-          safeBroadcast(room, { type: 'state', state: room.state });
+          broadcastSnapshot(room);
         }
         break;
       }
