@@ -13,24 +13,17 @@ import { spawn }                  from 'child_process';
 import { writeFileSync, unlinkSync } from 'fs';
 import { tmpdir }                  from 'os';
 import { join }                    from 'path';
+import { findLegalComputerMove, isLegalComputerMove } from './go_sim.js';
 
 const BOARD_SIZE  = 9;
 const TIMEOUT_MS  = 5000;
 
 const GTP_LEVELS = { easy: 1, medium: 5, hard: 10 };
 
-// ─── Fallback: nearest-to-center empty intersection ──────────────────────────
+// ─── Fallback: nearest-to-center legal intersection ──────────────────────────
 
-function fallbackMove(board) {
-  let best = null, bestDist = Infinity;
-  for (let y = 0; y < BOARD_SIZE; y++) {
-    for (let x = 0; x < BOARD_SIZE; x++) {
-      if (board[y][x] !== null) continue;
-      const d = Math.abs(x - 4) + Math.abs(y - 4);
-      if (d < bestDist) { bestDist = d; best = { x, y }; }
-    }
-  }
-  return best;
+function fallbackMove(gameState) {
+  return findLegalComputerMove(gameState);
 }
 
 // ─── SGF builder ─────────────────────────────────────────────────────────────
@@ -95,7 +88,7 @@ export function suggestMove(gameState, level = 'medium') {
       writeFileSync(tmpFile, sgf, 'utf8');
     } catch (e) {
       console.error('[go_hint] Failed to write temp SGF:', e.message);
-      return done(null);
+      return done(fallbackMove(gameState));
     }
 
     let proc;
@@ -108,13 +101,13 @@ export function suggestMove(gameState, level = 'medium') {
       ], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
       console.error('[go_hint] Failed to spawn gnugo:', e.message);
-      return done(fallbackMove(gameState.board));
+      return done(fallbackMove(gameState));
     }
 
     const timer = setTimeout(() => {
       try { proc.kill(); } catch { /* ignore */ }
       console.warn('[go_hint] gnugo timed out');
-      done(fallbackMove(gameState.board));
+      done(fallbackMove(gameState));
     }, TIMEOUT_MS);
 
     let output = '';
@@ -128,16 +121,22 @@ export function suggestMove(gameState, level = 'medium') {
       clearTimeout(timer);
       // GTP success: "= D5\n\n"  or  "= PASS\n\n"
       const match = output.match(/= ([A-HJ-T]\d{1,2}|PASS)/i);
-      if (!match || match[1].toUpperCase() === 'PASS') {
-        return done(fallbackMove(gameState.board));
-      }
-      done(parseGTPCoord(match[1]) ?? fallbackMove(gameState.board));
+      if (!match) return done(fallbackMove(gameState));
+      // PASS is a deliberate engine decision, not a parse/error fallback.
+      if (match[1].toUpperCase() === 'PASS') return done(null);
+
+      const move = parseGTPCoord(match[1]);
+      // SGF setup stones do not carry the room's Ko history, so validate the
+      // engine result against the authoritative simulation before returning it.
+      done(move && isLegalComputerMove(gameState, move.x, move.y)
+        ? move
+        : fallbackMove(gameState));
     });
 
     proc.on('error', (e) => {
       clearTimeout(timer);
       console.error('[go_hint] gnugo process error:', e.message);
-      done(fallbackMove(gameState.board));
+      done(fallbackMove(gameState));
     });
 
     const color = gameState.turn === 'black' ? 'black' : 'white';

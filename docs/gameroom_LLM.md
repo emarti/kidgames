@@ -167,7 +167,11 @@ Side selection happens inside PlayScene via the persistent right-side panel.
 - `suggestMove(gameState, level)` — level maps to GTP level: easy=1, medium=5, hard=10.
 - Flow: write SGF to temp file → spawn GTP mode → `loadsgf` + `genmove` → parse response → cleanup.
 - **Not** run in a worker thread (async subprocess already non-blocking).
-- Fallback: nearest-to-center empty cell; empty board: tengen immediately.
+- A GNU Go `PASS` is preserved as a pass. It is not replaced with an arbitrary move.
+- Engine moves are revalidated against the simulation because the setup-only SGF does not carry the room's Ko history.
+- On timeout, process/file error, or invalid output, fallback selects the nearest-to-center **legal** move (including suicide and Ko checks), or passes if no legal placement exists.
+- The room host has a final failsafe: a rejected suggestion is replaced by a legal fallback or pass, then broadcast normally, so an engine failure cannot leave the game stuck on the computer's turn.
+- Empty board: tengen immediately.
 
 ### All other games — JS MCTS via `mcts_worker.js`
 - Each hint file exports `suggestMove(state)` (synchronous).
@@ -315,6 +319,7 @@ When a renderer exports `sideLabels`, both the side panel and computer panel but
 - **History snapshots** are pre-commit. This matters for Ko (Go) and undo correctness in all games.
 - **`history` cap**: 300 entries in `_pushSnapshot()` to prevent unbounded memory.
 - **Multi-jump chaining**: `pendingJump` stays set until the chain ends; the computer player calls `maybeComputerMove()` recursively to continue.
+- **Chinese Checkers move trails**: endpoint-only hop moves are resolved server-side to a deterministic shortest legal route. `lastMove.path` contains each landing position, and the client draws a faint connected trail through them.
 - **Worker threads**: all MCTS runs in `mcts_worker.js` via `worker_threads`. Go uses a subprocess instead (already async).
 - **`_budget(level)`**: every MCTS hint file reads `state._computerLevel` to select iteration/time budgets. The field is injected by `gameroom.js` before dispatching to the worker.
 - **`server_error`**: PlayScene listens for `server_error` events and flashes hint status text for 2s.

@@ -104,61 +104,14 @@ export function placeStone(state, pid, x, y) {
 
   if (!color) return { ok: false, error: 'No color selected' };
   if (color !== state.turn) return { ok: false, error: 'Not your turn' };
-  if (state.gameOver) return { ok: false, error: 'Game is over — press Restart to play again' };
-
-  const size = state.boardSize;
-  if (x < 0 || x >= size || y < 0 || y >= size) return { ok: false, error: 'Out of bounds' };
-  if (state.board[y][x] !== null) return { ok: false, error: 'Intersection occupied' };
-
-  const newBoard = copyBoard(state.board);
-  newBoard[y][x] = color;
-
-  const opponent = color === 'black' ? 'white' : 'black';
-  let captured = 0;
-  const capturedCells = [];
-
-  // Capture opponent groups with no liberties.
-  for (const [nx, ny] of neighbors(x, y, size)) {
-    if (newBoard[ny][nx] === opponent) {
-      const group = getGroup(newBoard, nx, ny, size);
-      if (group.liberties.size === 0) {
-        for (const stone of group.stones) {
-          newBoard[stone.y][stone.x] = null;
-          capturedCells.push({ x: stone.x, y: stone.y });
-          captured++;
-        }
-      }
+  const result = _analyzePlacement(state, color, x, y);
+  if (!result.ok) {
+    if (result.error === 'Game is over.') {
+      return { ok: false, error: 'Game is over — press Restart to play again' };
     }
+    return result;
   }
-
-  // Suicide check: own group must have at least one liberty after any captures.
-  const ownGroup = getGroup(newBoard, x, y, size);
-  if (ownGroup.liberties.size === 0 && captured === 0) {
-    return { ok: false, error: 'Suicide move not allowed' };
-  }
-
-  // Ko check: the snapshot pushed to history is the state BEFORE each move,
-  // so history[last] is the board just before the opponent's last stone — exactly
-  // what Ko forbids recreating.
-  const newBoardStr = boardToString(newBoard);
-  if (state.history.length >= 1) {
-    const prev = state.history[state.history.length - 1];
-    if (prev.boardStr === newBoardStr) {
-      return { ok: false, error: 'Ko: cannot repeat a previous board position' };
-    }
-  }
-
-  // Commit — push snapshot BEFORE applying changes.
-  _pushSnapshot(state);
-
-  state.board = newBoard;
-  state.captures[color] += captured;
-  state.lastMove = { x, y };
-  state.passCount = 0;
-  state.turn = opponent;
-  state.tick++;
-
-  return { ok: true, captured, capturedCells };
+  return _commitPlacement(state, color, x, y, result);
 }
 
 export function passTurn(state, pid) {
@@ -192,45 +145,39 @@ export function passTurn(state, pid) {
  */
 export function computerPlaceStone(state, x, y) {
   const color = state.turn;
-  if (state.gameOver) return { ok: false, error: 'Game is over.' };
+  const result = _analyzePlacement(state, color, x, y);
+  if (!result.ok) return result;
+  return _commitPlacement(state, color, x, y, result);
+}
+
+/**
+ * Return the nearest-to-center legal move for the current player without
+ * mutating state. Used by GNU Go error handling and by the room-level failsafe.
+ * Returns null when passing is the sole legal action or the game is over.
+ */
+export function findLegalComputerMove(state) {
+  if (state.gameOver) return null;
   const size = state.boardSize;
-  if (x < 0 || x >= size || y < 0 || y >= size) return { ok: false, error: 'Out of bounds' };
-  if (state.board[y][x] !== null) return { ok: false, error: 'Intersection occupied' };
+  const center = (size - 1) / 2;
+  const candidates = [];
 
-  const newBoard = copyBoard(state.board);
-  newBoard[y][x] = color;
-
-  const opponent = color === 'black' ? 'white' : 'black';
-  let captured = 0;
-  const capturedCells = [];
-  for (const [nx, ny] of neighbors(x, y, size)) {
-    if (newBoard[ny][nx] === opponent) {
-      const group = getGroup(newBoard, nx, ny, size);
-      if (group.liberties.size === 0) {
-        for (const stone of group.stones) {
-          newBoard[stone.y][stone.x] = null;
-          capturedCells.push({ x: stone.x, y: stone.y });
-          captured++;
-        }
-      }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (state.board[y][x] !== null) continue;
+      candidates.push({ x, y, distance: Math.abs(x - center) + Math.abs(y - center) });
     }
   }
-  const ownGroup = getGroup(newBoard, x, y, size);
-  if (ownGroup.liberties.size === 0 && captured === 0) return { ok: false, error: 'Suicide move not allowed' };
-  const newBoardStr = boardToString(newBoard);
-  if (state.history.length >= 1) {
-    const prev = state.history[state.history.length - 1];
-    if (prev.boardStr === newBoardStr) return { ok: false, error: 'Ko: cannot repeat a previous board position' };
-  }
 
-  _pushSnapshot(state);
-  state.board = newBoard;
-  state.captures[color] += captured;
-  state.lastMove = { x, y };
-  state.passCount = 0;
-  state.turn = opponent;
-  state.tick++;
-  return { ok: true, captured, capturedCells };
+  candidates.sort((a, b) => a.distance - b.distance || a.y - b.y || a.x - b.x);
+  for (const { x, y } of candidates) {
+    if (_analyzePlacement(state, state.turn, x, y).ok) return { x, y };
+  }
+  return null;
+}
+
+/** Check a proposed computer move against occupancy, suicide, and Ko. */
+export function isLegalComputerMove(state, x, y) {
+  return _analyzePlacement(state, state.turn, x, y).ok;
 }
 
 /**
@@ -380,6 +327,61 @@ export function estimateScore(state) {
 }
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
+
+function _analyzePlacement(state, color, x, y) {
+  if (state.gameOver) return { ok: false, error: 'Game is over.' };
+
+  const size = state.boardSize;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= size || y < 0 || y >= size) {
+    return { ok: false, error: 'Out of bounds' };
+  }
+  if (state.board[y][x] !== null) return { ok: false, error: 'Intersection occupied' };
+
+  const newBoard = copyBoard(state.board);
+  newBoard[y][x] = color;
+
+  const opponent = color === 'black' ? 'white' : 'black';
+  let captured = 0;
+  const capturedCells = [];
+
+  // Capture opponent groups with no liberties.
+  for (const [nx, ny] of neighbors(x, y, size)) {
+    if (newBoard[ny][nx] !== opponent) continue;
+    const group = getGroup(newBoard, nx, ny, size);
+    if (group.liberties.size > 0) continue;
+    for (const stone of group.stones) {
+      newBoard[stone.y][stone.x] = null;
+      capturedCells.push({ x: stone.x, y: stone.y });
+      captured++;
+    }
+  }
+
+  // Suicide check: own group must have at least one liberty after captures.
+  if (getGroup(newBoard, x, y, size).liberties.size === 0) {
+    return { ok: false, error: 'Suicide move not allowed' };
+  }
+
+  // history[last] is the position before the opponent's last move. Recreating
+  // that board is the simple-Ko violation this game enforces.
+  const newBoardStr = boardToString(newBoard);
+  const previous = state.history[state.history.length - 1];
+  if (previous?.boardStr === newBoardStr) {
+    return { ok: false, error: 'Ko: cannot repeat a previous board position' };
+  }
+
+  return { ok: true, newBoard, captured, capturedCells };
+}
+
+function _commitPlacement(state, color, x, y, analysis) {
+  _pushSnapshot(state);
+  state.board = analysis.newBoard;
+  state.captures[color] += analysis.captured;
+  state.lastMove = { x, y };
+  state.passCount = 0;
+  state.turn = color === 'black' ? 'white' : 'black';
+  state.tick++;
+  return { ok: true, captured: analysis.captured, capturedCells: analysis.capturedCells };
+}
 
 function _pushSnapshot(state) {
   state.history.push({

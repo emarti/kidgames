@@ -379,6 +379,7 @@ New messages:
 - [ ] 6 colored home corners (each player's start/destination)
 - [ ] Show valid destinations on hover/select
 - [ ] Chain hop preview: as player hops, show the growing path
+- [x] Last-move hop trail: resolve endpoint-only hops to their landing path and draw a faint connected route after the move
 
 ### Hints
 - [ ] `apps/ws/src/games/gameroom_cchk_hint.js` — JS MCTS: enumerate all single-step and chain-hop moves; evaluate by average Manhattan distance from pieces to destination corner.

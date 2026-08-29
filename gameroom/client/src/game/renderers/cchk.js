@@ -223,11 +223,35 @@ function _drawBoard(highlightIdxs) {
 function _drawLastMoveMarker(lastMove) {
   _markerGfx.clear();
   if (!lastMove) return;
-  const pf = _px(lastMove.from);
-  const pt = _px(lastMove.to);
+  const landings = Array.isArray(lastMove.path) && lastMove.path.length > 0
+    ? lastMove.path
+    : [lastMove.to];
+  const route = [lastMove.from, ...landings]
+    .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < POSITIONS.length)
+    .map(_px);
+  if (route.length < 2) return;
+
+  const pf = route[0];
+  const pt = route[route.length - 1];
   const pal = CCHK_PALETTE[lastMove.color];
   const col = pal ? pal.fill : 0x888888;
-  const r   = _hexSize() * 0.35;
+  const hs = _hexSize();
+  const r = hs * 0.35;
+
+  // Keep the route below the pieces so it reads as a faint history trail.
+  _markerGfx.lineStyle(Math.max(2, hs * 0.16), col, 0.22);
+  _markerGfx.beginPath();
+  _markerGfx.moveTo(pf.x, pf.y);
+  for (let i = 1; i < route.length; i++) {
+    _markerGfx.lineTo(route[i].x, route[i].y);
+  }
+  _markerGfx.strokePath();
+
+  // Mark every landing point; the final marker remains visible behind the piece.
+  _markerGfx.fillStyle(col, 0.2);
+  for (let i = 1; i < route.length; i++) {
+    _markerGfx.fillCircle(route[i].x, route[i].y, r * 0.72);
+  }
   _markerGfx.fillStyle(col, 0.3);
   _markerGfx.fillCircle(pf.x, pf.y, r);
   _markerGfx.fillCircle(pt.x, pt.y, r);

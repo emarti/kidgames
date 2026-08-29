@@ -128,7 +128,45 @@ function _isComputerTurn(room, gameType, game) {
   return room.state.computer?.color === act;
 }
 
-// ─── Computer auto-move (hex only for now) ────────────────────────────────────
+/** Apply a Go engine result and guarantee that the computer turn advances. */
+function _finishGoComputerMove(room, gen, suggestedMove, hintFailed = false) {
+  if (room._computerMoveGen !== gen) return;
+  const game = room.state.game;
+  if (!game || game.gameOver || room.state.gameType !== 'go') return;
+  if (room.state.computer?.color !== game.turn) return;
+
+  // A null successful result is GNU Go deliberately passing. On engine
+  // failure, prefer a deterministic legal move and pass only if none exists.
+  let move = hintFailed ? GoSim.findLegalComputerMove(game) : suggestedMove;
+  let result = move
+    ? GoSim.computerPlaceStone(game, move.x, move.y)
+    : GoSim.computerPassTurn(game);
+
+  // Final guard against malformed/stale engine output or a rule mismatch.
+  // Never leave the room parked forever on the computer's turn.
+  if (!result.ok) {
+    console.warn('[gameroom] rejected computer Go suggestion:', result.error);
+    move = GoSim.findLegalComputerMove(game);
+    result = move
+      ? GoSim.computerPlaceStone(game, move.x, move.y)
+      : GoSim.computerPassTurn(game);
+  }
+  if (!result.ok) {
+    console.warn('[gameroom] legal Go fallback failed; passing:', result.error);
+    result = GoSim.computerPassTurn(game);
+  }
+  if (!result.ok) {
+    console.error('[gameroom] unable to finish computer Go turn:', result.error);
+    return;
+  }
+
+  room.state.tick++;
+  room.updatedAt = nowMs();
+  safeBroadcast(room, { type: 'state', state: room.state });
+  maybeComputerMove(room);
+}
+
+// ─── Computer auto-move ───────────────────────────────────────────────────────
 
 /**
  * If the computer is enabled and it's the computer's turn, schedule an
@@ -166,21 +204,11 @@ function maybeComputerMove(room) {
     if (gameType === 'go') {
       // Go uses GNU Go subprocess directly (not a worker).
       goHintSuggest(snap, level)
-        .then((move) => {
-          if (room._computerMoveGen !== gen) return;
-          const g2 = room.state.game;
-          if (!g2 || g2.gameOver) return;
-          if (room.state.computer?.color !== g2.turn) return;
-          const res = move
-            ? GoSim.computerPlaceStone(g2, move.x, move.y)
-            : GoSim.computerPassTurn(g2);
-          if (!res.ok) { console.error('[gameroom] computer go move failed:', res.error); return; }
-          room.state.tick++;
-          room.updatedAt = nowMs();
-          safeBroadcast(room, { type: 'state', state: room.state });
-          maybeComputerMove(room);
-        })
-        .catch((e) => { console.error('[gameroom] computer go hint error', e); });
+        .then((move) => _finishGoComputerMove(room, gen, move))
+        .catch((e) => {
+          console.error('[gameroom] computer Go hint error:', e);
+          _finishGoComputerMove(room, gen, null, true);
+        });
       return;
     }
 

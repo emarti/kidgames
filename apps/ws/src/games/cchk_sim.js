@@ -134,18 +134,15 @@ export function hasCompletedGoal(state, color) {
 
 // ─── Legal move generation ────────────────────────────────────────────────────
 
-/**
- * BFS to find all positions reachable from `from` via chain-hops.
- * Does NOT include `from` itself.
- */
-function _hopReachable(board, from) {
-  const { q: fq, r: fr } = POSITIONS[from];
+/** Find the shortest hop route from `from` to `target`, excluding `from`. */
+function _findHopPath(board, from, target) {
   const visited = new Set([from]);
-  const stack = [from];
-  const reachable = new Set();
+  const parent = new Map();
+  const queue = [from];
+  let cursor = 0;
 
-  while (stack.length > 0) {
-    const cur = stack.pop();
+  while (cursor < queue.length) {
+    const cur = queue[cursor++];
     const { q, r } = POSITIONS[cur];
     for (const [dq, dr] of HEX_DIRS) {
       const midKey = `${q + dq},${r + dr}`;
@@ -156,17 +153,52 @@ function _hopReachable(board, from) {
       if (landIdx === undefined || board[landIdx] !== null) continue;
       if (visited.has(landIdx)) continue;
       visited.add(landIdx);
-      reachable.add(landIdx);
-      stack.push(landIdx);
+      parent.set(landIdx, cur);
+      if (landIdx === target) {
+        const path = [];
+        let step = target;
+        while (step !== from) {
+          path.push(step);
+          step = parent.get(step);
+        }
+        return path.reverse();
+      }
+      queue.push(landIdx);
     }
   }
-  return reachable;
+  return null;
+}
+
+/**
+ * BFS to find all positions reachable from `from` via chain-hops.
+ * Does NOT include `from` itself.
+ */
+function _hopReachable(board, from) {
+  const visited = new Set([from]);
+  const queue = [from];
+  let cursor = 0;
+
+  while (cursor < queue.length) {
+    const cur = queue[cursor++];
+    const { q, r } = POSITIONS[cur];
+    for (const [dq, dr] of HEX_DIRS) {
+      const midIdx = _QR_TO_IDX[`${q + dq},${r + dr}`];
+      if (midIdx === undefined || board[midIdx] === null) continue;
+      const landIdx = _QR_TO_IDX[`${q + 2 * dq},${r + 2 * dr}`];
+      if (landIdx === undefined || board[landIdx] !== null || visited.has(landIdx)) continue;
+      visited.add(landIdx);
+      queue.push(landIdx);
+    }
+  }
+
+  visited.delete(from);
+  return visited;
 }
 
 /**
  * Returns all legal moves for `color`.
  * Each move: { from, to, path: [to] } — path is simplified (just the endpoint).
- * The client sends the full hop path; this function is used for MCTS and win check.
+ * Endpoint-only hops are resolved to a concrete route when applied.
  */
 export function legalMovesFor(state, color) {
   if (state.gameOver) return [];
@@ -245,6 +277,14 @@ function _validatePath(board, from, path) {
     cur = next;
   }
   return true;
+}
+
+/** Expand an endpoint-only hop into the route used to reach it. */
+function _resolvePath(board, from, path) {
+  if (path.length !== 1) return path.slice();
+  const to = path[0];
+  if (ADJACENCY[from].includes(to)) return [to];
+  return _findHopPath(board, from, to) ?? [to];
 }
 
 // ─── State mutation ───────────────────────────────────────────────────────────
@@ -350,8 +390,9 @@ export function movePiece(state, pid, from, path) {
   if (!Array.isArray(path) || path.length === 0) return { ok: false, error: 'Invalid path' };
   if (state.board[from]?.color !== color) return { ok: false, error: 'Not your piece' };
   if (!_validatePath(state.board, from, path)) return { ok: false, error: 'Illegal move' };
+  const resolvedPath = _resolvePath(state.board, from, path);
   _pushSnapshot(state);
-  _applyMove(state, from, path);
+  _applyMove(state, from, resolvedPath);
   return { ok: true };
 }
 
@@ -361,8 +402,9 @@ export function computerMovePiece(state, from, path) {
   if (!Array.isArray(path) || path.length === 0) return { ok: false, error: 'Invalid path' };
   if (state.board[from]?.color !== state.turn) return { ok: false, error: 'Not computer turn piece' };
   if (!_validatePath(state.board, from, path)) return { ok: false, error: 'Illegal move' };
+  const resolvedPath = _resolvePath(state.board, from, path);
   _pushSnapshot(state);
-  _applyMove(state, from, path);
+  _applyMove(state, from, resolvedPath);
   return { ok: true };
 }
 
