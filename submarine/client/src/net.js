@@ -167,7 +167,7 @@ export class Net extends EventTarget {
 
   _localVisibility(contacts, players) {
     const teams = {};
-    for (const team of this.staticState?.teams ?? ['red', 'white', 'blue', 'yellow']) {
+    for (const team of this.staticState?.teams ?? ['orange', 'gray', 'blue', 'yellow', 'water']) {
       teams[team] = { contacts: {} };
     }
     const localTeam = players?.[this.playerId]?.team;

@@ -1,6 +1,6 @@
 # Submarine — LLM notes
 
-Submarine is a soft PvP hunt-and-evade game for up to 6 players. Players choose a role (`submarine` or `destroyer`) and a team (`red`, `white`, `blue`, `yellow`). The current implementation supports room flow, per-player setup/pause overlay selection, server-authoritative movement/weapons, single-screen arena rendering, shared touch D-pad controls, submarine bubbles, clear-mode readable wakes/trails, low-visibility passive sonar, range-limited active sonar pulses, submarine upward missiles, decorative ocean-floor/sea-life world hooks, side wrapping, room-wide weapon reload and movement-speed settings, kill counts, 20-kill veteran submarine upgrades, and optional server-side computer players.
+Submarine is a soft PvP hunt-and-evade game for up to 6 players. Players choose a role (`submarine` or `destroyer`) and a team (`orange`, `gray`, `blue`, `yellow`, `water`). The current implementation supports room flow, per-player setup/pause overlay selection, server-authoritative movement/weapons, single-screen arena rendering, shared touch D-pad controls, submarine bubbles, clear-mode readable wakes/trails, low-visibility passive sonar, range-limited active sonar pulses, submarine upward missiles, decorative ocean-floor/sea-life world hooks, side wrapping, room-wide weapon reload and movement-speed settings, kill counts, automatic 20-kill veteran submarine upgrades, and optional server-side computer players.
 
 ## Current implementation status
 
@@ -48,14 +48,13 @@ Setup/control:
 - `resume`
 - `restart`
 - `select_role { role: "submarine" | "destroyer" }` (`boat` and `ship` are accepted as legacy aliases for `destroyer`)
-- `select_team { team: "red" | "white" | "blue" | "yellow" }`
+- `select_team { team: "orange" | "gray" | "blue" | "yellow" | "water" }`
 - `select_visibility { mode: "clear" | "low" }`
 - `set_fog { enabled: boolean }` (compatibility helper; maps to `clear`/`low`)
 - `set_wrap { enabled: boolean }` (compatibility helper; the setup UI no longer exposes this and rooms default to wrap on)
 - `set_bubbles { enabled: boolean }` (compatibility helper; the setup UI no longer exposes this and rooms default to bubbles on)
 - `set_reload { ms: 2000 | 5000 | 10000 }`
 - `set_speed { mode: "fast" | "slow" }`
-- `set_veteran_upgrades { enabled: boolean }`
 - `add_bot { role, team?, difficulty?, playerId? }`
 - `remove_bot { playerId? }`
 - `configure_bot { playerId, role?, team?, difficulty? }`
@@ -73,9 +72,9 @@ Current movement controls:
 - `sonar`: implemented; rising edge fires an active sonar pulse if ready. Active sonar briefly reveals in-range targets to the pinger's whole team and reveals the pinger to enemy teams that have a player in range.
 
 Client controls:
-- Keyboard: arrow keys or WASD for complete movement: left/right move horizontally, up rises toward periscope depth, down dives; Space fires the primary weapon; `X` launches submarine upward missile; `Q` or `E` fires active sonar. Setup/pause overlay shortcuts are `1` Submarine, `2` Destroyer, `3-6` team colors, `F` fog, `Enter` resume, and `P`/`Esc` pause.
-- Touch: shared `@games/touch-controls` D-pad + pause button for movement/pause; D-pad left/right move horizontally, up/down controls submarine depth. Track held D-pad directions separately so opposite presses cancel and release cleanly. Right-side command buttons are Pause, Torpedo/Charge, Sonar, and Missile.
-- Setup overlay: start/pause menu selects Submarine/Destroyer, team color, fog on/off, weapon reload time (`2 s`, `5 s`, `10 s` default), and optional computer player slots.
+- Keyboard: arrow keys or WASD for complete movement: left/right move horizontally, up rises toward periscope depth, down dives; Space fires the primary weapon; `X` launches submarine upward missile; `Q` or `E` fires active sonar. Setup/pause overlay shortcuts are `1` Submarine, `2` Destroyer, `3-7` team colors (Orange, Gray, Blue, Yellow, Water), `F` fog, `Enter` resume, and `P`/`Esc` pause.
+- Touch: shared `@games/touch-controls` D-pad + pause button for movement/pause; D-pad left/right move horizontally, up/down controls submarine depth. Phaser enables four active pointers, and held directions are tracked independently so horizontal and vertical buttons can be held together for diagonal movement; opposite presses cancel and each release clears only its own direction. Submarine opts into the shared controls' native directional-touch path: it maps current canvas bounds from native touch coordinates, uses a 12px hit slop and 40px edge margin, and sends direction presses/releases immediately instead of waiting for the frame-based input throttle. This avoids stale Phaser hit bounds and edge-touch loss on older iPad Safari. Pause and right-side Torpedo/Charge, Sonar, and Missile buttons retain their Phaser handlers.
+- Setup overlay: start/pause menu selects Submarine/Destroyer, team color, fog on/off, weapon reload time (`2 s` default, `5 s`, `10 s`), and optional computer player slots.
 
 Server to client:
 - `hello_ack { gameId }`
@@ -96,10 +95,10 @@ See `docs/STATE.md` for shared conventions.
 Submarine state fields:
 - `tick`
 - `paused`, `reasonPaused`
-- `settings`: `{ wrapX, showBubbles, reloadMs, speedMode, veteranUpgrades }`; `wrapX`, `showBubbles`, and `veteranUpgrades` default on, `reloadMs` defaults to `10000`, and `speedMode` defaults to `"fast"`. Slow mode scales all vessel acceleration and maximum movement speeds to 60% without changing weapon or sonar movement.
+- `settings`: `{ wrapX, showBubbles, reloadMs, speedMode }`; `wrapX` and `showBubbles` default on, `reloadMs` defaults to `2000`, and `speedMode` defaults to `"fast"`. Slow mode scales all vessel acceleration and maximum movement speeds to 60% without changing weapon or sonar movement.
 - `visibilityMode`: `"low"` by default. In `"low"`, clients render vessels through the team-shared passive-sonar mask; clear mode remains available from setup/pause.
 - `world`: `{ w, h, waterlineY, vehicleLength, floor, scenery }`; current default is a single-screen `1800x1200` arena. `floor` contains deterministic decorative ridges, vents, and volcanoes plus `collision: false` and `hazards: false`. `scenery` contains decorative sea life only.
-- `teams`: `["red", "white", "blue", "yellow"]`
+- `teams`: `["orange", "gray", "blue", "yellow", "water"]`; Water submarine solid body colors use a `0.2` alpha multiplier, with their dark outline, structural lines, and propeller/engine rendered at `0.5`; all Water submarine strokes are `1px`. Water destroyers use `0.3`. Local markers and non-vessel gameplay cues retain normal readability.
 - `roles`: `["submarine", "destroyer"]`
 - `teamColors`: team name to hex color
 - `players[1..6]`: `{ id, connected, bot, botDifficulty, botMode, botTargetId, botWaypointX, botWaypointY, botNextThinkAt, paused, role, team, color, killCount, x, y, vx, vy, heading, resettingUntil, respawnHidden, fireReadyAt, sonarReadyAt, missileReadyAt, lastFireInput, lastSonarInput, lastAltFireInput, input }`
@@ -129,13 +128,16 @@ Submarine state fields:
 - Active sonar rings should not be a global giveaway; enemy clients outside pulse range should not render the pulse ring.
 - Current active sonar tuning: about 9.5s cooldown, 2.5s reveal window, 1.8s visual pulse lifetime, and a 420 world-unit submarine radius. Destroyer active sonar uses a 30% larger radius.
 - Primary weapon and submarine upward missile reloads use the room-wide `settings.reloadMs` value: 2, 5, or 10 seconds.
-- Enemy resets credit the attacking player or bot with one kill. When `settings.veteranUpgrades` is enabled, at 20 kills that player's submarine becomes a veteran submarine: 50% longer, 15% taller, 30% faster in all movement axes, and receives 30% shorter torpedo and missile reloads. It can ram smaller enemy submarines, while teammates and equal-sized submarines remain non-colliding.
-- The setup/pause menu can turn 20-kill upgrades on or off room-wide. Disabling upgrades suppresses every veteran bonus without erasing kill counts; re-enabling immediately restores veteran status for qualifying submarines.
+- Enemy resets credit the attacking player or bot with one kill. At 20 kills that player's submarine automatically becomes a veteran submarine: 50% longer, 15% taller, 30% faster in all movement axes, and receives 30% shorter torpedo and missile reloads. It can ram smaller enemy submarines, while teammates and equal-sized submarines remain non-colliding.
+- In Fast mode, ordinary torpedoes move at `120` world units per second and veteran torpedoes move at `165`. Weapon movement remains independent of the room movement-speed scale, so Slow currently uses the same torpedo speeds. The launch speed remains constant after firing regardless of depth.
+- Keep the hand-set submarine horizontal caps (`179` at the shallow ceiling and `108` deep) separate from calculations of the attainable force/friction equilibrium. Do not replace these tuning caps with derived values.
+- Submarine horizontal physics are depth-interpolated across the entire 90-unit band that the game classifies as periscope depth. With `surface = 1 - clamp((y - 324) / 90, 0, 1)`, the simulation uses `acceleration = lerp(99, 172, surface) * scale`, `velocityCap = lerp(108, 179, surface) * scale`, and then updates `vx = clamp((vx + throttle * acceleration * 0.05) * 0.955, -velocityCap, velocityCap)`. Fast mode contributes a scale of `1`; veteran status multiplies the scale by `1.3`.
+- At full throttle, the force/friction equilibrium is `0.955 * acceleration * 0.05 / (1 - 0.955)`, and the attainable speed is the smaller of that equilibrium and the depth-interpolated cap. A Fast veteran submarine at `y ~= 393` has an attainable speed of about `160.06`, slightly below its `165` torpedo. Across the full region called periscope depth (`y = 324..414`), Fast veteran attainable speed ranges from about `232.7` at the shallow ceiling to `136.57` at the deep edge; therefore "periscope depth" alone does not identify one speed.
 - Kill counts persist through respawns and role changes but reset on room Restart. The veteran upgrade is derived from submarine role plus `killCount >= 20`.
 - Depth charges inherit some horizontal ship velocity on drop, then horizontal drift damps out while vertical speed approaches terminal sink speed.
 - Submarine upward missile is a separate `altFire` weapon. It rises to the surface, can reset enemy submarines on the way up, and can reset enemy vessels in its smaller surface blast; teammates are ignored.
 - Hit regeneration respawns the target at a random role-appropriate location. Regenerated vessels set `respawnHidden: true`, suppressing enemy passive/visual detection until they move, fire, or use sonar; teammates and active sonar can still reveal them.
-- Teammates use the exact same team color; same-team vessels may use alpha differences for readability.
+- Teammates use the exact same team color; same-team vessels may use alpha differences for readability. Water submarine solid body colors apply a `0.2` alpha multiplier, while their dark outline, lines, and engine use `0.5`; Water destroyers use `0.3`.
 - The local destroyer can have a thin white outline. Do not draw a white circle/ellipse around submarines.
 - World edges wrap horizontally by default; when `settings.wrapX` is false through compatibility messages, submarines and destroyers use hard side bounds. Torpedoes also wrap in wrap mode, but depth charges, missiles, sonar pulses, bubbles, hit effects, scenery, and sea life do not wrap.
 - `settings.showBubbles` controls whether new submarine ballast/depth bubbles are created through compatibility messages. Existing wake/trail readability effects are separate. In fog mode, bubbles are visible only to the owner's team; in clear mode, bubbles are visible to everyone.
@@ -144,7 +146,7 @@ Submarine state fields:
 - Optional bots consume ordinary player slots, are marked with `bot: true`, and are off by default. Human joins prefer empty slots, then replace the lowest-numbered bot slot if needed.
 - Default bot difficulty is `easy`; `normal` is still accepted for compatibility.
 - Bots generate server-side `input` before normal movement and reuse the same movement, weapon, sonar, visibility, hit, and reset systems as humans.
-- Current bot behavior is intentionally simple: destroyers patrol/search/chase submarines, drop depth charges, use sonar while searching, and dodge upward missiles; submarines patrol depth bands, chase submarines with torpedoes, move under destroyers for upward missiles, use sonar while searching, and evade depth charges.
+- Current bot behavior is intentionally simple: destroyers patrol/search/chase submarines, drop depth charges, use sonar while searching, and dodge upward missiles; submarines patrol depth bands, chase submarines with torpedoes, move under destroyers for upward missiles, use sonar while searching, and evade depth charges. Cross-role attacks deliberately have a small reaction hesitation so destroyer-vs-submarine and submarine-vs-destroyer bots are slightly less effective, without weakening submarine-vs-submarine torpedo behavior.
 - In low visibility, bots use their team's contact strengths and should not perfectly target hidden enemies at range.
 
 ## Practical editing guidance
@@ -153,6 +155,7 @@ Submarine state fields:
 - Movement, weapons, clear-mode readability, speed/event-driven low-visibility masking, range-limited active sonar, upward submarine missile, decorative floor/sea-life rendering, optional wrapping/bubble settings, and optional bots are implemented. Server-authoritative terrain collision and active hazards belong to later phases.
 - Do not run browser/game tests unless the user explicitly asks; the user will test gameplay manually.
 - Do not run host `npm` or `node`; use Docker-only checks when needed.
+- Older-iPad D-pad hardening is intentionally enabled only by Submarine. The shared `nativeTouchDirections` option defaults off so other games keep their existing controls. Native direction touches release on touch end/cancel, window blur, visibility loss, and scene shutdown; Submarine also coalesces viewport resize events and refreshes Phaser canvas bounds after Safari layout settles.
 
 ## Common pitfalls
 

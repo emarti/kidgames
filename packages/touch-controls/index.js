@@ -88,6 +88,8 @@ export function createTouchControls(scene, {
   pauseLabel = 'Pause',
   actionW,
   actionH,
+  nativeTouchDirections = false,
+  nativeTouchHitSlop = 12,
   theme = {
     face: '#e5e5e5',
     faceHover: '#f0f0f0',
@@ -110,7 +112,7 @@ export function createTouchControls(scene, {
 
   const toColorInt = (hex) => parseInt(String(hex).replace('#', '0x'), 16);
 
-  const makeKey = ({ label, w, h, fontSize, cbDown, cbUp, themeOverride }) => {
+  const makeKey = ({ label, w, h, fontSize, cbDown, cbUp, themeOverride, ignoreTouchPointerOut = false }) => {
     const key = scene.add.container(0, 0);
 
     const th = themeOverride || theme;
@@ -138,14 +140,16 @@ export function createTouchControls(scene, {
     });
 
     // If the finger slides off, treat it as a release for hold-based controls.
-    bg.on('pointerout', () => {
+    bg.on('pointerout', (pointer) => {
       setFace(th.face);
-      if (cbUp) cbUp();
+      if (cbUp && !(ignoreTouchPointerOut && pointer?.wasTouch)) cbUp();
     });
 
     key.add([bg, text]);
     key._bg = bg;
     key._text = text;
+    key._setFace = setFace;
+    key._theme = th;
     return key;
   };
 
@@ -165,10 +169,10 @@ export function createTouchControls(scene, {
     if (onDirUp) onDirUp(dir);
   };
 
-  const upBtn = makeKey({ label: '▲', w: keyW, h: keyH, cbDown: () => dirDown('UP'), cbUp: () => dirUp('UP') });
-  const leftBtn = makeKey({ label: '◀', w: keyW, h: keyH, cbDown: () => dirDown('LEFT'), cbUp: () => dirUp('LEFT') });
-  const downBtn = makeKey({ label: '▼', w: keyW, h: keyH, cbDown: () => dirDown('DOWN'), cbUp: () => dirUp('DOWN') });
-  const rightBtn = makeKey({ label: '▶', w: keyW, h: keyH, cbDown: () => dirDown('RIGHT'), cbUp: () => dirUp('RIGHT') });
+  const upBtn = makeKey({ label: '▲', w: keyW, h: keyH, cbDown: () => dirDown('UP'), cbUp: () => dirUp('UP'), ignoreTouchPointerOut: nativeTouchDirections });
+  const leftBtn = makeKey({ label: '◀', w: keyW, h: keyH, cbDown: () => dirDown('LEFT'), cbUp: () => dirUp('LEFT'), ignoreTouchPointerOut: nativeTouchDirections });
+  const downBtn = makeKey({ label: '▼', w: keyW, h: keyH, cbDown: () => dirDown('DOWN'), cbUp: () => dirUp('DOWN'), ignoreTouchPointerOut: nativeTouchDirections });
+  const rightBtn = makeKey({ label: '▶', w: keyW, h: keyH, cbDown: () => dirDown('RIGHT'), cbUp: () => dirUp('RIGHT'), ignoreTouchPointerOut: nativeTouchDirections });
 
   const actionButtons = [];
   for (const a of actions) {
@@ -231,7 +235,20 @@ export function createTouchControls(scene, {
   position();
   scene.scale.on('resize', position);
 
+  const nativeTouchCleanup = nativeTouchDirections
+    ? installNativeDirectionTouches(scene, [
+      { dir: 'UP', btn: upBtn },
+      { dir: 'LEFT', btn: leftBtn },
+      { dir: 'DOWN', btn: downBtn },
+      { dir: 'RIGHT', btn: rightBtn },
+    ], dirDown, dirUp, nativeTouchHitSlop)
+    : () => {};
+
+  let cleaned = false;
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    nativeTouchCleanup();
     scene.scale.off('resize', position);
     container.destroy(true);
   };
@@ -244,5 +261,121 @@ export function createTouchControls(scene, {
     buttons: { pauseBtn, upBtn, leftBtn, downBtn, rightBtn, actionButtons },
     position,
     destroy: cleanup,
+  };
+}
+
+function installNativeDirectionTouches(scene, directionButtons, dirDown, dirUp, hitSlop) {
+  const canvas = scene?.game?.canvas;
+  if (!canvas || typeof canvas.addEventListener !== 'function') return () => {};
+
+  const slop = Math.max(0, Number(hitSlop) || 0);
+  const touchesById = new Map();
+  const activeByDirection = new Map(directionButtons.map(({ dir }) => [dir, new Set()]));
+  const listenerOptions = { passive: false };
+
+  const setButtonFace = (dir, held) => {
+    const entry = directionButtons.find((candidate) => candidate.dir === dir);
+    if (!entry?.btn?._setFace) return;
+    entry.btn._setFace(held ? entry.btn._theme.faceDown : entry.btn._theme.face);
+  };
+
+  const setTouchDirection = (identifier, nextDir) => {
+    const previousDir = touchesById.get(identifier) ?? null;
+    if (previousDir === nextDir) return;
+
+    if (previousDir) {
+      const active = activeByDirection.get(previousDir);
+      active?.delete(identifier);
+      touchesById.delete(identifier);
+      if (!active || active.size === 0) {
+        setButtonFace(previousDir, false);
+        dirUp(previousDir);
+      }
+    }
+
+    if (nextDir) {
+      const active = activeByDirection.get(nextDir);
+      const wasInactive = !active || active.size === 0;
+      touchesById.set(identifier, nextDir);
+      active?.add(identifier);
+      if (wasInactive) {
+        setButtonFace(nextDir, true);
+        dirDown(nextDir);
+      }
+    }
+  };
+
+  const directionAtTouch = (touch) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const x = (touch.clientX - rect.left) * (scene.scale.width / rect.width);
+    const y = (touch.clientY - rect.top) * (scene.scale.height / rect.height);
+    let best = null;
+
+    for (const entry of directionButtons) {
+      const bounds = entry.btn?._bg?.getBounds?.();
+      if (!bounds) continue;
+      if (x < bounds.x - slop || x > bounds.right + slop || y < bounds.y - slop || y > bounds.bottom + slop) continue;
+      const centerX = bounds.centerX ?? bounds.x + bounds.width / 2;
+      const centerY = bounds.centerY ?? bounds.y + bounds.height / 2;
+      const distanceSq = (x - centerX) ** 2 + (y - centerY) ** 2;
+      if (!best || distanceSq < best.distanceSq) best = { dir: entry.dir, distanceSq };
+    }
+    return best?.dir ?? null;
+  };
+
+  const handleStartOrMove = (event) => {
+    let handled = false;
+    const changedTouches = event.changedTouches;
+    for (let i = 0; i < (changedTouches?.length ?? 0); i += 1) {
+      const touch = changedTouches.item?.(i) ?? changedTouches[i];
+      if (!touch) continue;
+      const identifier = touch.identifier;
+      const previousDir = touchesById.get(identifier) ?? null;
+      const nextDir = directionAtTouch(touch);
+      if (previousDir || nextDir) handled = true;
+      setTouchDirection(identifier, nextDir);
+    }
+    if (handled && event.cancelable) event.preventDefault();
+  };
+
+  const handleEndOrCancel = (event) => {
+    let handled = false;
+    const changedTouches = event.changedTouches;
+    for (let i = 0; i < (changedTouches?.length ?? 0); i += 1) {
+      const touch = changedTouches.item?.(i) ?? changedTouches[i];
+      if (!touch) continue;
+      if (touchesById.has(touch.identifier)) handled = true;
+      setTouchDirection(touch.identifier, null);
+    }
+    if (handled && event.cancelable) event.preventDefault();
+  };
+
+  const releaseAll = () => {
+    for (const identifier of [...touchesById.keys()]) setTouchDirection(identifier, null);
+  };
+  const handleVisibility = () => {
+    if (document.hidden) releaseAll();
+  };
+
+  canvas.addEventListener('touchstart', handleStartOrMove, listenerOptions);
+  canvas.addEventListener('touchmove', handleStartOrMove, listenerOptions);
+  canvas.addEventListener('touchend', handleEndOrCancel, listenerOptions);
+  canvas.addEventListener('touchcancel', handleEndOrCancel, listenerOptions);
+  window.addEventListener('touchend', handleEndOrCancel, listenerOptions);
+  window.addEventListener('touchcancel', handleEndOrCancel, listenerOptions);
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  return () => {
+    releaseAll();
+    canvas.removeEventListener('touchstart', handleStartOrMove, listenerOptions);
+    canvas.removeEventListener('touchmove', handleStartOrMove, listenerOptions);
+    canvas.removeEventListener('touchend', handleEndOrCancel, listenerOptions);
+    canvas.removeEventListener('touchcancel', handleEndOrCancel, listenerOptions);
+    window.removeEventListener('touchend', handleEndOrCancel, listenerOptions);
+    window.removeEventListener('touchcancel', handleEndOrCancel, listenerOptions);
+    window.removeEventListener('blur', releaseAll);
+    document.removeEventListener('visibilitychange', handleVisibility);
   };
 }

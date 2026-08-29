@@ -36,7 +36,7 @@ export function createSubmarineHost() {
   }
 
   function snapshotFor(room, ws, now = nowMs()) {
-    const team = room.state.players?.[ws.playerId]?.team ?? 'red';
+    const team = room.state.players?.[ws.playerId]?.team ?? 'orange';
     room.snapshotSeq = (room.snapshotSeq ?? 0) + 1;
     return Sim.clientSnapshot(room.state, team, now, room.snapshotSeq, ws.playerId);
   }
@@ -55,7 +55,7 @@ export function createSubmarineHost() {
     const byTeam = new Map();
     for (const client of room.clients) {
       if (client.readyState !== 1 || !client.playerId) continue;
-      const team = room.state.players?.[client.playerId]?.team ?? 'red';
+      const team = room.state.players?.[client.playerId]?.team ?? 'orange';
       const cacheKey = `${team}:${client.playerId}`;
       let data = byTeam.get(cacheKey);
       if (!data) {
@@ -231,14 +231,6 @@ export function createSubmarineHost() {
       case 'set_speed': {
         const room = ws.room ? rooms.get(ws.room) : null;
         if (room && Sim.setSpeedMode(room.state, msg.mode)) {
-          broadcastSnapshot(room);
-        }
-        break;
-      }
-
-      case 'set_veteran_upgrades': {
-        const room = ws.room ? rooms.get(ws.room) : null;
-        if (room && Sim.setVeteranUpgradesEnabled(room.state, msg.enabled)) {
           broadcastSnapshot(room);
         }
         break;

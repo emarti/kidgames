@@ -117,10 +117,11 @@ function _captureMoves(board, idx, excludeMids, color) {
 
 function _checkWin(s) {
   if (s.gameOver) return;
-  const opp = s.turn === 'black' ? 'white' : 'black';
-  if (s.piecesLeft[opp] === 0 || legalMovesFor(s, opp).length === 0) {
+  const playerToMove = s.turn;
+  const winner = playerToMove === 'black' ? 'white' : 'black';
+  if (s.piecesLeft[playerToMove] === 0 || legalMovesFor(s, playerToMove).length === 0) {
     s.gameOver = true;
-    s.winner   = s.turn;
+    s.winner   = winner;
   }
 }
 

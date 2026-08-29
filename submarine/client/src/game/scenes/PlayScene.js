@@ -2,11 +2,18 @@ import Phaser from 'phaser';
 import { createTouchControls, isTouchDevice } from '@games/touch-controls';
 
 const TEAM_COLORS = {
-  red: 0xff4d4d,
-  white: 0xf8fafc,
+  orange: 0xf97316,
+  gray: 0x94a3b8,
   blue: 0x4d94ff,
   yellow: 0xffd24d,
+  water: 0x38bdf8,
 };
+
+const WATER_VESSEL_ALPHA = 0.3;
+const WATER_SUBMARINE_ALPHA = 0.2;
+const WATER_SUBMARINE_DETAIL_ALPHA = 0.5;
+const WATER_SUBMARINE_DETAIL_COLOR = 0x0f172a;
+const WATER_SUBMARINE_LINE_WIDTH = 1;
 
 const FIREWORK_COLORS = [
   0xff0000,
@@ -32,7 +39,6 @@ export default class PlayScene extends Phaser.Scene {
     this.visibilityButtons = {};
     this.reloadButtons = {};
     this.speedButtons = {};
-    this.veteranButtons = {};
     this.botRows = [];
     this.touchInput = { throttle: 0, turn: 0, dive: 0, fire: false, torpedo: false, altFire: false, sonar: false };
     this.touchDirs = { up: false, down: false, left: false, right: false };
@@ -138,7 +144,7 @@ export default class PlayScene extends Phaser.Scene {
       fontSize: '19px',
       color: '#061826',
     }).setOrigin(0, 0.5));
-    const teams = ['red', 'white', 'blue', 'yellow'];
+    const teams = ['orange', 'gray', 'blue', 'yellow', 'water'];
     teams.forEach((team, idx) => {
       this.teamButtons[team] = this.setupButton(-192 + idx * 112, -164, team.toUpperCase(), () => this.game.net.send('select_team', { team }));
     });
@@ -150,13 +156,6 @@ export default class PlayScene extends Phaser.Scene {
     }).setOrigin(0, 0.5));
     this.visibilityButtons.clear = this.setupButton(-192, -104, 'Off', () => this.game.net.send('select_visibility', { mode: 'clear' }));
     this.visibilityButtons.low = this.setupButton(-82, -104, 'On', () => this.game.net.send('select_visibility', { mode: 'low' }));
-    this.setupContainer.add(this.add.text(112, -104, '20 Kills:', {
-      fontFamily: 'Arial, sans-serif',
-      fontSize: '19px',
-      color: '#061826',
-    }).setOrigin(0, 0.5));
-    this.veteranButtons.on = this.setupButton(244, -104, 'On', () => this.game.net.send('set_veteran_upgrades', { enabled: true }));
-    this.veteranButtons.off = this.setupButton(344, -104, 'Off', () => this.game.net.send('set_veteran_upgrades', { enabled: false }));
 
     this.setupContainer.add(this.add.text(-360, -44, 'Reload:', {
       fontFamily: 'Arial, sans-serif',
@@ -284,17 +283,21 @@ export default class PlayScene extends Phaser.Scene {
       onDirUp: (dir) => this.setTouchDir(dir, false),
       onPause: () => this.togglePause(),
       alpha: 0.6,
-      margin: 22,
+      margin: 40,
+      nativeTouchDirections: true,
+      nativeTouchHitSlop: 12,
     });
   }
 
   setTouchDir(dir, held) {
     const key = String(dir).toLowerCase();
-    if (Object.prototype.hasOwnProperty.call(this.touchDirs, key)) {
-      this.touchDirs[key] = Boolean(held);
-    }
+    if (!Object.prototype.hasOwnProperty.call(this.touchDirs, key)) return;
+    const nextHeld = Boolean(held);
+    if (this.touchDirs[key] === nextHeld) return;
+    this.touchDirs[key] = nextHeld;
     this.touchInput.throttle = (this.touchDirs.right ? 1 : 0) + (this.touchDirs.left ? -1 : 0);
     this.touchInput.dive = (this.touchDirs.down ? 1 : 0) + (this.touchDirs.up ? -1 : 0);
+    this.sendMovementInput(true);
   }
 
   createInput() {
@@ -317,6 +320,7 @@ export default class PlayScene extends Phaser.Scene {
       four: Phaser.Input.Keyboard.KeyCodes.FOUR,
       five: Phaser.Input.Keyboard.KeyCodes.FIVE,
       six: Phaser.Input.Keyboard.KeyCodes.SIX,
+      seven: Phaser.Input.Keyboard.KeyCodes.SEVEN,
       f: Phaser.Input.Keyboard.KeyCodes.F,
     });
   }
@@ -409,7 +413,7 @@ export default class PlayScene extends Phaser.Scene {
       let y = player.y + (player.vy ?? 0) * dt;
       if (Number(id) === localId && !player.paused && !player.resettingUntil) {
         const speedMode = state.settings?.speedMode === 'slow' ? 0.6 : 1;
-        const veteran = isVeteranSubmarineClient(state, player) ? 1.3 : 1;
+        const veteran = isVeteranSubmarineClient(player) ? 1.3 : 1;
         const accel = player.role === 'destroyer' ? 135 : (player.y <= (world.waterlineY ?? 240) + 90 ? 172 : 99);
         x += 0.5 * keyboard.throttle * accel * speedMode * veteran * dt * dt;
         if (player.role !== 'destroyer') {
@@ -836,18 +840,20 @@ export default class PlayScene extends Phaser.Scene {
   drawVessel(g, x, y, player, isLocal, localPlayer, world, yScale) {
     const color = TEAM_COLORS[player.team] ?? 0xffffff;
     const resetting = player.resettingUntil && Date.now() < player.resettingUntil;
-    const alpha = resetting ? 0.42 : vesselAlpha(player, localPlayer, isLocal);
+    const baseAlpha = vesselAlpha(player, localPlayer, isLocal);
+    const alpha = resetting ? baseAlpha * 0.42 : baseAlpha;
     const dir = Math.cos(player.heading ?? 0) >= 0 ? 1 : -1;
     const surfaced = isSurfaceVessel(player, world);
     const s = Math.max(0.64, Math.min(1, 1200 / (world?.w ?? 1200)));
-    const veteran = isVeteranSubmarineClient(this.state, player);
+    const veteran = isVeteranSubmarineClient(player);
     const lengthScale = veteran ? 1.5 : 1;
     const heightScale = veteran ? 1.15 : 1;
+    const waterDetails = player.team === 'water' && player.role !== 'destroyer' && player.role !== 'boat';
 
     if (player.role === 'destroyer' || player.role === 'boat') {
       const bow = x + dir * 72 * s;
       const stern = x - dir * 70 * s;
-      g.lineStyle(2, 0x082f49, 0.78);
+      g.lineStyle(2, 0x082f49, 0.78 * alpha);
       g.beginPath();
       g.moveTo(stern, y - 8 * s);
       g.lineTo(bow - dir * 16 * s, y - 11 * s);
@@ -876,9 +882,9 @@ export default class PlayScene extends Phaser.Scene {
       g.fillCircle(x + dir * 49 * s, y - 15 * s, 5 * s);
       g.fillStyle(0xe0f2fe, alpha * 0.9);
       g.fillRect(x + dir * 2 * s - 8 * s, y - 24 * s, 16 * s, 5 * s);
-      g.lineStyle(2, 0x061826, 0.65);
+      g.lineStyle(2, 0x061826, 0.65 * alpha);
       g.lineBetween(x - 58 * s, y + 8 * s, x + 58 * s, y + 8 * s);
-      g.lineStyle(2, 0x0f172a, 0.7);
+      g.lineStyle(2, 0x0f172a, 0.7 * alpha);
       g.lineBetween(x + dir * 4 * s, y - 42 * s, x + dir * 4 * s, y - 58 * s);
       g.lineBetween(x + dir * 4 * s, y - 55 * s, x + dir * 22 * s, y - 55 * s);
       if (isLocal) drawLocalOutline(g, x, y, player, dir, s);
@@ -886,34 +892,37 @@ export default class PlayScene extends Phaser.Scene {
     }
 
     if (SUBMARINE_SILHOUETTE_STYLE === 'classic') {
-      this.drawClassicSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale, heightScale);
+      this.drawClassicSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale, heightScale, waterDetails);
     } else {
-      this.drawLaClassSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale, heightScale);
+      this.drawLaClassSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale, heightScale, waterDetails);
     }
     if (isLocal) drawLocalOutline(g, x, y, player, dir, s);
   }
 
-  drawClassicSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale = 1, heightScale = 1) {
+  drawClassicSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale = 1, heightScale = 1, waterDetails = false) {
     const xs = s * lengthScale;
     const ys = s * heightScale;
-    g.lineStyle(surfaced ? 2 : 3, surfaced ? 0xf8fafc : 0x0f172a, surfaced ? 0.75 : 0.58);
+    const outlineColor = waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : surfaced ? 0xf8fafc : 0x0f172a;
+    const outlineAlpha = waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : (surfaced ? 0.75 : 0.58) * alpha;
+    const outlineWidth = waterDetails ? WATER_SUBMARINE_LINE_WIDTH : surfaced ? 2 : 3;
+    g.lineStyle(outlineWidth, outlineColor, outlineAlpha);
     g.strokeEllipse(x, y, 132 * xs, (surfaced ? 26 : 31) * ys);
     g.fillStyle(color, alpha);
     g.fillEllipse(x, y, 126 * xs, (surfaced ? 24 : 30) * ys);
     g.fillRoundedRect(x - 11 * xs, y - (surfaced ? 23 : 25) * ys, 26 * xs, 18 * ys, 5 * s);
     if (surfaced) {
       const waterlineY = (world?.waterlineY ?? 160) * (yScale ?? 1);
-      g.lineStyle(2, 0xe0f2fe, 0.8);
+      g.lineStyle(waterDetails ? WATER_SUBMARINE_LINE_WIDTH : 2, waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0xe0f2fe, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : 0.8 * alpha);
       g.lineBetween(x + 2 * xs, y - 25 * ys, x + 2 * xs, waterlineY - 7 * s);
       g.lineBetween(x + 2 * xs, waterlineY - 7 * s, x + 16 * dir * xs, waterlineY - 7 * s);
     } else {
-      g.fillStyle(0x082f49, 0.22);
+      g.fillStyle(0x082f49, 0.22 * alpha);
       g.fillEllipse(x, y + 3 * ys, 108 * xs, 18 * ys);
     }
-    drawSubPropeller(g, x - 70 * dir * xs, y, dir, alpha, s);
+    drawSubPropeller(g, x - 70 * dir * xs, y, dir, alpha, s, waterDetails);
   }
 
-  drawLaClassSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale = 1, heightScale = 1) {
+  drawLaClassSubmarine(g, x, y, color, alpha, dir, surfaced, world, yScale, s, lengthScale = 1, heightScale = 1, waterDetails = false) {
     const xs = s * lengthScale;
     const ys = s * heightScale;
     const bowTipX = x + dir * 84 * xs;
@@ -948,7 +957,10 @@ export default class PlayScene extends Phaser.Scene {
       g.closePath();
     };
 
-    g.lineStyle(surfaced ? 2 : 3, surfaced ? 0xf8fafc : 0x0f172a, surfaced ? 0.75 : 0.58);
+    const outlineColor = waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : surfaced ? 0xf8fafc : 0x0f172a;
+    const outlineAlpha = waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : (surfaced ? 0.75 : 0.58) * alpha;
+    const outlineWidth = waterDetails ? WATER_SUBMARINE_LINE_WIDTH : surfaced ? 2 : 3;
+    g.lineStyle(outlineWidth, outlineColor, outlineAlpha);
     g.beginPath();
     traceHull();
     g.strokePath();
@@ -961,25 +973,25 @@ export default class PlayScene extends Phaser.Scene {
     const sailX = x + dir * 24 * xs;
     g.fillStyle(color, alpha * 0.92);
     g.fillRoundedRect(sailX - 13 * xs, y - (surfaced ? 31 : 34) * ys, 30 * xs, 21 * ys, 5 * s);
-    g.fillStyle(0x0f172a, alpha * 0.28);
-    g.fillRect(sailX - 9 * xs, y - (surfaced ? 20 : 23) * ys, 23 * xs, 4 * ys);
+    g.fillStyle(WATER_SUBMARINE_DETAIL_COLOR, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : alpha * 0.28);
+    g.fillRect(sailX - 9 * xs, y - (surfaced ? 20 : 23) * ys, 23 * xs, (waterDetails ? WATER_SUBMARINE_LINE_WIDTH : 4) * ys);
 
-    g.fillStyle(0x082f49, alpha * 0.34);
+    g.fillStyle(waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0x082f49, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : alpha * 0.34);
     g.fillTriangle(sternShoulderX, y - 7 * ys, sternShoulderX - dir * 15 * s, y - 18 * ys, sternShoulderX - dir * 7 * s, y - 5 * ys);
     g.fillTriangle(sternShoulderX, y + 7 * ys, sternShoulderX - dir * 15 * s, y + 18 * ys, sternShoulderX - dir * 7 * s, y + 5 * ys);
     g.fillTriangle(sternX + dir * 4 * s, y, sternX - dir * 9 * s, y - 4 * ys, sternX - dir * 9 * s, y + 4 * ys);
 
     if (surfaced) {
       const waterlineY = (world?.waterlineY ?? 160) * (yScale ?? 1);
-      g.lineStyle(2, 0xe0f2fe, 0.8);
+      g.lineStyle(waterDetails ? WATER_SUBMARINE_LINE_WIDTH : 2, waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0xe0f2fe, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : 0.8 * alpha);
       g.lineBetween(sailX + 2 * dir * s, y - 34 * ys, sailX + 2 * dir * s, waterlineY - 7 * s);
       g.lineBetween(sailX + 2 * dir * s, waterlineY - 7 * s, sailX + 15 * dir * s, waterlineY - 7 * s);
     } else {
-      g.fillStyle(0x082f49, 0.22);
+      g.fillStyle(0x082f49, 0.22 * alpha);
       g.fillEllipse(x - dir * 8 * xs, y + 4 * ys, 108 * xs, 17 * ys);
     }
 
-    drawSubPropeller(g, x - 91 * dir * xs, y, dir, alpha * 0.72, s * 0.5);
+    drawSubPropeller(g, x - 91 * dir * xs, y, dir, alpha * 0.72, s * 0.5, waterDetails);
   }
 
   contactFor(player, state, localPlayer) {
@@ -1010,9 +1022,9 @@ export default class PlayScene extends Phaser.Scene {
     this.hudText.setText(`${room}  ${id}  ${tick}`);
     if (!state) return;
     const role = player?.role === 'destroyer' ? 'destroyer' : 'submarine';
-    const team = player?.team ?? 'red';
+    const team = player?.team ?? 'orange';
     const fog = state.visibilityMode === 'low' ? 'FOG ON' : 'FOG OFF';
-    const reload = `RELOAD ${Math.ceil((state.settings?.reloadMs ?? 10000) / 1000)}S`;
+    const reload = `RELOAD ${Math.ceil((state.settings?.reloadMs ?? 2000) / 1000)}S`;
     const speed = state.settings?.speedMode === 'slow' ? 'SLOW' : 'FAST';
     const cooldownMs = Math.max(0, (player?.fireReadyAt ?? 0) - Date.now());
     const primaryLabel = role === 'submarine' ? 'TORPEDO' : 'CHARGE';
@@ -1046,7 +1058,7 @@ export default class PlayScene extends Phaser.Scene {
     if (!isPaused) return;
 
     this.setupTitle.setText(isLobby ? 'GAME SETUP' : 'PAUSED');
-    this.setupHelp.setText(isLobby ? 'Choose a vessel, color, fog, upgrades, reload, and speed.' : 'Adjust setup or resume.');
+    this.setupHelp.setText(isLobby ? 'Choose a vessel, color, fog, reload, and speed.' : 'Adjust setup or resume.');
     this.startButton.setText(isLobby ? 'Start' : 'Resume');
 
     const selectedRole = player?.role === 'destroyer' || player?.role === 'boat' ? 'destroyer' : 'submarine';
@@ -1054,7 +1066,7 @@ export default class PlayScene extends Phaser.Scene {
       setButtonSelected(btn, role === selectedRole);
     }
 
-    const selectedTeam = player?.team ?? 'red';
+    const selectedTeam = player?.team ?? 'orange';
     for (const [team, btn] of Object.entries(this.teamButtons)) {
       setButtonSelected(btn, team === selectedTeam);
     }
@@ -1066,7 +1078,7 @@ export default class PlayScene extends Phaser.Scene {
 
     const reloadMs = [2000, 5000, 10000].includes(Number(state?.settings?.reloadMs))
       ? Number(state.settings.reloadMs)
-      : 10000;
+      : 2000;
     for (const [ms, btn] of Object.entries(this.reloadButtons)) {
       setButtonSelected(btn, Number(ms) === reloadMs);
     }
@@ -1074,11 +1086,6 @@ export default class PlayScene extends Phaser.Scene {
     const speedMode = state?.settings?.speedMode === 'slow' ? 'slow' : 'fast';
     for (const [mode, btn] of Object.entries(this.speedButtons)) {
       setButtonSelected(btn, mode === speedMode);
-    }
-
-    const veteranMode = state?.settings?.veteranUpgrades === false ? 'off' : 'on';
-    for (const [mode, btn] of Object.entries(this.veteranButtons)) {
-      setButtonSelected(btn, mode === veteranMode);
     }
 
     this.updateBotRows(state);
@@ -1096,7 +1103,7 @@ export default class PlayScene extends Phaser.Scene {
       }
 
       const role = player.role === 'destroyer' || player.role === 'boat' ? 'Destroyer' : 'Submarine';
-      const team = String(player.team ?? 'red').toUpperCase();
+      const team = String(player.team ?? 'orange').toUpperCase();
       if (player.bot) {
         row.label.setText(`P${row.pid}: Bot ${role} ${team}`);
         setSetupButton(row.primary, `Role: ${role}`, true);
@@ -1140,7 +1147,7 @@ export default class PlayScene extends Phaser.Scene {
       return;
     }
     if (!player.bot) return;
-    const teams = ['red', 'white', 'blue', 'yellow'];
+    const teams = ['orange', 'gray', 'blue', 'yellow', 'water'];
     const idx = teams.indexOf(player.team);
     const team = teams[(idx + 1 + teams.length) % teams.length];
     this.game.net.send('configure_bot', { playerId: pid, team });
@@ -1162,20 +1169,20 @@ export default class PlayScene extends Phaser.Scene {
     if (just('enter')) this.game.net.send('resume');
     if (just('one')) this.game.net.send('select_role', { role: 'submarine' });
     if (just('two')) this.game.net.send('select_role', { role: 'destroyer' });
-    if (just('three')) this.game.net.send('select_team', { team: 'red' });
-    if (just('four')) this.game.net.send('select_team', { team: 'white' });
+    if (just('three')) this.game.net.send('select_team', { team: 'orange' });
+    if (just('four')) this.game.net.send('select_team', { team: 'gray' });
     if (just('five')) this.game.net.send('select_team', { team: 'blue' });
     if (just('six')) this.game.net.send('select_team', { team: 'yellow' });
+    if (just('seven')) this.game.net.send('select_team', { team: 'water' });
     if (just('f')) {
       const mode = state?.visibilityMode === 'low' ? 'clear' : 'low';
       this.game.net.send('select_visibility', { mode });
     }
   }
 
-  sendMovementInput() {
-    const now = this.time.now;
+  movementInput() {
     const keyboard = this.keyboardInput();
-    const input = {
+    return {
       throttle: clamp(keyboard.throttle + this.touchInput.throttle, -1, 1),
       turn: 0,
       dive: clamp(keyboard.dive + this.touchInput.dive, -1, 1),
@@ -1184,9 +1191,14 @@ export default class PlayScene extends Phaser.Scene {
       altFire: Boolean(keyboard.altFire || this.touchInput.altFire),
       sonar: Boolean(keyboard.sonar || this.touchInput.sonar),
     };
+  }
+
+  sendMovementInput(force = false) {
+    const now = this.time.now;
+    const input = this.movementInput();
     const encoded = JSON.stringify(input);
-    if (encoded === this.lastSentInput && now - this.lastInputSentAt < 250) return;
-    if (now - this.lastInputSentAt < 70) return;
+    if (!force && encoded === this.lastSentInput && now - this.lastInputSentAt < 250) return;
+    if (!force && now - this.lastInputSentAt < 70) return;
     this.lastSentInput = encoded;
     this.lastInputSentAt = now;
     this.inputSeq += 1;
@@ -1340,19 +1352,21 @@ function isSurfaceVessel(player, world) {
   return player.y <= (world?.waterlineY ?? 160) + 174;
 }
 
-function isVeteranSubmarineClient(state, player) {
-  return state?.settings?.veteranUpgrades !== false
-    && player?.role !== 'destroyer'
+function isVeteranSubmarineClient(player) {
+  return player?.role !== 'destroyer'
     && player?.role !== 'boat'
     && (Number(player?.killCount) || 0) >= 20;
 }
 
 function vesselAlpha(player, localPlayer, isLocal) {
-  if (isLocal) return 1;
-  if (localPlayer && player.team === localPlayer.team) {
-    return 0.8;
-  }
-  return 0.7;
+  let alpha = 0.7;
+  if (isLocal) alpha = 1;
+  else if (localPlayer && player.team === localPlayer.team) alpha = 0.8;
+  if (player.team !== 'water') return alpha;
+  const waterAlpha = player.role === 'destroyer' || player.role === 'boat'
+    ? WATER_VESSEL_ALPHA
+    : WATER_SUBMARINE_ALPHA;
+  return alpha * waterAlpha;
 }
 
 function contactOffset(player, strength, time) {
@@ -1407,12 +1421,14 @@ function drawLocalOutline(g, x, y, player, dir, scale = 1) {
   }
 }
 
-function drawSubPropeller(g, x, y, dir, alpha, scale = 1) {
-  g.lineStyle(2, 0x082f49, 0.55 * alpha);
+function drawSubPropeller(g, x, y, dir, alpha, scale = 1, waterDetails = false) {
+  const detailColor = waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0x082f49;
+  const detailAlpha = waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : 0.55 * alpha;
+  g.lineStyle(waterDetails ? WATER_SUBMARINE_LINE_WIDTH : 2, detailColor, detailAlpha);
   g.lineBetween(x + dir * 3 * scale, y, x - dir * 12 * scale, y);
-  g.fillStyle(0xcbd5e1, 0.9 * alpha);
+  g.fillStyle(waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0xcbd5e1, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : 0.9 * alpha);
   g.fillCircle(x - dir * 14 * scale, y, 3.5 * scale);
-  g.lineStyle(2, 0xe0f2fe, 0.8 * alpha);
+  g.lineStyle(waterDetails ? WATER_SUBMARINE_LINE_WIDTH : 2, waterDetails ? WATER_SUBMARINE_DETAIL_COLOR : 0xe0f2fe, waterDetails ? WATER_SUBMARINE_DETAIL_ALPHA : 0.8 * alpha);
   g.lineBetween(x - dir * 17 * scale, y - 9 * scale, x - dir * 17 * scale, y + 9 * scale);
   g.lineBetween(x - dir * 24 * scale, y - 5 * scale, x - dir * 10 * scale, y + 5 * scale);
   g.lineBetween(x - dir * 10 * scale, y - 5 * scale, x - dir * 24 * scale, y + 5 * scale);

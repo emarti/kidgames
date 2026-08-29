@@ -1,10 +1,11 @@
-const TEAMS = ['red', 'white', 'blue', 'yellow'];
+const TEAMS = ['orange', 'gray', 'blue', 'yellow', 'water'];
 const ROLES = ['submarine', 'destroyer'];
 const VISIBILITY_MODES = ['clear', 'low'];
 const PLAYER_IDS = [1, 2, 3, 4, 5, 6];
 const RELOAD_OPTIONS_MS = [2000, 5000, 10000];
-const DEFAULT_RELOAD_MS = 10000;
+const DEFAULT_RELOAD_MS = 2000;
 const SPEED_MODES = ['fast', 'slow'];
+const DEFAULT_SPEED_MODE = 'fast';
 const SLOW_SPEED_SCALE = 0.6;
 const VETERAN_KILLS = 20;
 const VETERAN_LENGTH_SCALE = 1.5;
@@ -13,10 +14,11 @@ const VETERAN_SPEED_SCALE = 1.3;
 const VETERAN_RELOAD_SCALE = 0.7;
 
 const TEAM_COLORS = {
-  red: '#ff4d4d',
-  white: '#f8fafc',
+  orange: '#f97316',
+  gray: '#94a3b8',
   blue: '#4d94ff',
   yellow: '#ffd24d',
+  water: '#38bdf8',
 };
 
 const DEFAULT_ROLES = {
@@ -29,11 +31,11 @@ const DEFAULT_ROLES = {
 };
 
 const DEFAULT_TEAMS = {
-  1: 'red',
+  1: 'orange',
   2: 'blue',
-  3: 'white',
+  3: 'gray',
   4: 'yellow',
-  5: 'red',
+  5: 'orange',
   6: 'blue',
 };
 
@@ -121,7 +123,8 @@ const HIT_RESET_MS = 3000;
 const HIT_EFFECT_LIFE_MS = 1400;
 
 const TORPEDO = {
-  speed: 118,
+  speed: 120,
+  veteranSpeed: 165,
   lifeMs: 9000,
   hitRadius: 26,
   spawnOffset: 96,
@@ -182,6 +185,7 @@ const BOT = {
   vagueContact: 0.45,
   sonarSearchStrength: 0.58,
   destroyerDropDx: 58,
+  crossRoleAttackChance: 0.16,
   submarineFireDxMin: 95,
   submarineFireDxMax: 410,
   submarineFireDy: 36,
@@ -257,8 +261,7 @@ export function newGameState() {
       wrapX: true,
       showBubbles: true,
       reloadMs: DEFAULT_RELOAD_MS,
-      speedMode: 'fast',
-      veteranUpgrades: true,
+      speedMode: DEFAULT_SPEED_MODE,
     },
     visibilityMode: 'low',
     world: { ...WORLD },
@@ -321,7 +324,6 @@ export function restart(state) {
     showBubbles: previousSettings?.showBubbles !== false,
     reloadMs: normalizeReloadMs(previousSettings?.reloadMs),
     speedMode: normalizeSpeedMode(previousSettings?.speedMode),
-    veteranUpgrades: previousSettings?.veteranUpgrades !== false,
   };
   for (const pid of PLAYER_IDS) {
     const prev = previousPlayers[pid];
@@ -492,12 +494,6 @@ export function setSpeedMode(state, mode) {
   if (!SPEED_MODES.includes(mode)) return false;
   state.settings = normalizeSettings(state.settings);
   state.settings.speedMode = mode;
-  return true;
-}
-
-export function setVeteranUpgradesEnabled(state, enabled) {
-  state.settings = normalizeSettings(state.settings);
-  state.settings.veteranUpgrades = Boolean(enabled);
   return true;
 }
 
@@ -753,7 +749,6 @@ function normalizeSettings(settings) {
     showBubbles: settings?.showBubbles !== false,
     reloadMs: normalizeReloadMs(settings?.reloadMs),
     speedMode: normalizeSpeedMode(settings?.speedMode),
-    veteranUpgrades: settings?.veteranUpgrades !== false,
   };
 }
 
@@ -763,7 +758,7 @@ function normalizeReloadMs(ms) {
 }
 
 function normalizeSpeedMode(mode) {
-  return SPEED_MODES.includes(mode) ? mode : 'fast';
+  return SPEED_MODES.includes(mode) ? mode : DEFAULT_SPEED_MODE;
 }
 
 function hasActivePlayers(state) {
@@ -953,7 +948,8 @@ function destroyerBotInput(state, bot, target, contact, now) {
     && normalizeRole(target.role) === 'submarine'
     && wrappedAbsDx(target.x, bot.x, state) <= BOT.destroyerDropDx
     && target.y > bot.y + 40
-    && now >= (bot.fireReadyAt ?? 0);
+    && now >= (bot.fireReadyAt ?? 0)
+    && Math.random() < BOT.crossRoleAttackChance;
   const sonar = !confidentTarget
     && contact < BOT.sonarSearchStrength
     && now >= (bot.sonarReadyAt ?? 0)
@@ -992,7 +988,9 @@ function submarineBotInput(state, bot, target, contact, now) {
     goalY = BOT.missileAttackY;
     const dx = wrappedDelta(target.x - bot.x, WORLD.w, state.settings?.wrapX);
     goalX = target.x;
-    altFire = Math.abs(dx) <= BOT.missileDx && now >= (bot.missileReadyAt ?? 0);
+    altFire = Math.abs(dx) <= BOT.missileDx
+      && now >= (bot.missileReadyAt ?? 0)
+      && Math.random() < BOT.crossRoleAttackChance;
   } else if (confidentTarget && normalizeRole(target.role) === 'submarine') {
     goalY = target.y;
     const dx = wrappedDelta(target.x - bot.x, WORLD.w, state.settings?.wrapX);
@@ -1144,7 +1142,7 @@ function spawnTorpedo(state, player, now) {
     team: player.team,
     x: wrapX ? wrapCoordinate(x, WORLD.w) : x,
     y: player.y,
-    vx: dir * TORPEDO.speed,
+    vx: dir * (isVeteranSubmarine(state, player) ? TORPEDO.veteranSpeed : TORPEDO.speed),
     vy: 0,
     wrapX,
     heading: dir >= 0 ? 0 : Math.PI,
@@ -1528,8 +1526,7 @@ function roomSpeedScale(state) {
 }
 
 function isVeteranSubmarine(state, player) {
-  return state.settings?.veteranUpgrades !== false
-    && normalizeRole(player?.role) === 'submarine'
+  return normalizeRole(player?.role) === 'submarine'
     && (Number(player?.killCount) || 0) >= VETERAN_KILLS;
 }
 

@@ -97,16 +97,18 @@ function _pushSnapshot(state) {
 
 function _checkWin(state) {
   if (state.gameOver) return;
-  const opp = _opponent(state.turn);
-  // Current player wins if opponent has no pieces or no legal moves.
-  if (state.piecesLeft[opp] === 0) {
+  const playerToMove = state.turn;
+  const winner = _opponent(playerToMove);
+  // The turn has already advanced. The previous player wins if the new
+  // player to move has no pieces or no legal moves.
+  if (state.piecesLeft[playerToMove] === 0) {
     state.gameOver = true;
-    state.winner   = state.turn;
+    state.winner   = winner;
     return;
   }
-  if (legalMovesFor(state, opp).length === 0) {
+  if (legalMovesFor(state, playerToMove).length === 0) {
     state.gameOver = true;
-    state.winner   = state.turn;
+    state.winner   = winner;
   }
 }
 

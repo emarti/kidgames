@@ -276,6 +276,7 @@ Black connects top↔bottom edges; White connects left↔right edges. Win by flo
 }
 ```
 32-element flat array for dark squares. `cellToRC(idx)` / `rcToCell(row, col)` convert coordinates. Black pieces rows 0–2, White pieces rows 5–7. `pendingJump` + `pendingMids` track multi-jump chains. King promotion during multi-jump ends the turn.
+After a completed move advances the turn, Checkers tests the new player-to-move for zero pieces or zero legal moves. Either condition sets `gameOver` and awards the previous player, allowing the shared Game Room victory celebration and game-over overlay to run.
 
 ---
 
