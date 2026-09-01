@@ -17,6 +17,12 @@ const UI_BTN_TEXT = '#FFFFFF';
 const TOUCH_KEY_H = 54;
 const TOUCH_GAP_MULT = 2;
 
+function getBodySegmentColor(skin, bodyIndex) {
+    const opening = skin.opening || [];
+    if (bodyIndex < opening.length) return opening[bodyIndex];
+    return skin.pattern[(bodyIndex - opening.length) % skin.pattern.length];
+}
+
 export default class PlayScene extends Phaser.Scene {
     constructor() {
         super({ key: 'PlayScene' });
@@ -486,8 +492,7 @@ export default class PlayScene extends Phaser.Scene {
                 color = parseInt(skinDef.head.replace('0x', ''), 16);
             } else {
                 // Body Pattern
-                const patIndex = (i - 1) % skinDef.pattern.length;
-                color = parseInt(skinDef.pattern[patIndex].replace('#', ''), 16);
+                color = parseInt(getBodySegmentColor(skinDef, i - 1).replace('#', ''), 16);
             }
 
             this.graphics.fillStyle(color, alpha);
@@ -526,8 +531,7 @@ export default class PlayScene extends Phaser.Scene {
 
         // Draw 7 body segments
         for (let i = 0; i < 7; i++) {
-            const patIndex = i % skin.pattern.length;
-            const color = parseInt(skin.pattern[patIndex].replace('#', '0x'), 16);
+            const color = parseInt(getBodySegmentColor(skin, i).replace('#', '0x'), 16);
             g.fillStyle(color);
             g.fillRect(x + (i + 1) * size, y, size, size);
             g.strokeRect(x + (i + 1) * size, y, size, size);
@@ -535,7 +539,7 @@ export default class PlayScene extends Phaser.Scene {
     }
 
     createSetupUI() {
-        const bg = this.add.rectangle(0, 0, 750, 540, 0xFFFFFF, 0.95);
+        const bg = this.add.rectangle(0, 0, 780, 540, 0xFFFFFF, 0.95);
         this.setupContainer.add(bg);
 
         this.setupTitle = this.add.text(0, -235, 'GAME SETUP', { fontSize: '32px', color: '#000', fontStyle: 'bold' }).setOrigin(0.5);
@@ -565,10 +569,11 @@ export default class PlayScene extends Phaser.Scene {
         const skinKeys = Object.keys(SKINS);
         this.skinButtons = {};
         const startY = -50;
-        const rowStep = 40;
+        const rows = Math.ceil(skinKeys.length / 2);
+        // Keep six-row skin lists clear of the setup help text below them.
+        const rowStep = rows > 5 ? 36 : 40;
         const col0 = { sampleX: -300, buttonX: -50 };
         const col1 = { sampleX: 35, buttonX: 285 };
-        const rows = Math.ceil(skinKeys.length / 2);
 
         skinKeys.forEach((key, index) => {
             const col = (index < rows) ? 0 : 1;

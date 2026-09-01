@@ -108,5 +108,31 @@
             "#FF0000",
             "#000000"
         ]
+    },
+    "tad_rattlesnake": {
+        "name": "Tad Snake",
+        "head": "0x90EE90",
+        "opening": [
+            "#006400"
+        ],
+        "pattern": [
+            "#006400",
+            "#8B4513",
+            "#8B4513",
+            "#FFFFFF"
+        ]
+    },
+    "banded_krait": {
+        "name": "Banded Krait",
+        "head": "0x000000",
+        "opening": [
+            "#FFFF00"
+        ],
+        "pattern": [
+            "#000000",
+            "#000000",
+            "#FFFF00",
+            "#FFFF00"
+        ]
     }
 }
