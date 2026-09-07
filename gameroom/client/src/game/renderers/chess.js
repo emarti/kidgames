@@ -25,6 +25,19 @@ const SYMBOLS = {
   K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟',
 };
 
+// Pawns use their color-specific Unicode shapes. The text-presentation selector
+// prevents Apple platforms from substituting a color emoji glyph that ignores
+// Phaser's fill and stroke styling.
+const PAWN_SYMBOLS = {
+  white: '♙\uFE0E',
+  black: '♟\uFE0E',
+};
+
+function _pieceGlyph(piece) {
+  if (piece?.type === 'P') return PAWN_SYMBOLS[piece.color] ?? SYMBOLS.P;
+  return SYMBOLS[piece?.type] ?? '?';
+}
+
 // ─── Coordinate helpers (mirrors chess_sim.js) ────────────────────────────────
 
 function _idx(row, col) { return row * 8 + col; }
@@ -230,7 +243,7 @@ function _drawPieces(board, selected, dragging) {
     if (i === dragging) continue; // drawn separately while dragging
 
     const pos = _px(i);
-    const glyph = SYMBOLS[piece.type] ?? '?';
+    const glyph = _pieceGlyph(piece);
     const alpha = (i === selected) ? 0.45 : 1;
 
     // Reuse or create
@@ -784,7 +797,7 @@ function _updateDrag(px, py) {
     stroke:           isWhite ? '#2c2c2c' : '#dddddd',
     strokeThickness:  Math.max(1, Math.round(fs * 0.06)),
   });
-  _dragText.setText(SYMBOLS[piece.type] ?? '?');
+  _dragText.setText(_pieceGlyph(piece));
   _dragText.setPosition(px, py);
   _dragText.setVisible(true);
 }

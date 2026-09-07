@@ -216,9 +216,11 @@ export default class PlayScene extends NetScene {
     this._chessPresetOverlay = [];  // separate array for the preset menu
     const track = (obj) => { this._chessPanelObjects.push(obj); obj.setVisible(false); return obj; };
     const x = this._sidePanelX;
-    const top = this._boardY + 6;
+    // Keep the chess board-flip control clear of the shared YOUR SIDE buttons.
+    // iPad font metrics make the text button slightly taller than desktop.
+    const top = this._boardY - 18;
 
-    this._chessFlipBtn = track(this.add.text(x, top, 'SIDE', {
+    this._chessFlipBtn = track(this.add.text(x, top, 'FLIP SIDE', {
       ...FONT, fontSize: '14px', color: '#ffffff', align: 'center',
       backgroundColor: '#1f3558', padding: { x: 12, y: 8 },
     }).setOrigin(0.5).setDepth(20).setInteractive({ useHandCursor: true }));
