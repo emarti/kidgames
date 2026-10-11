@@ -79,7 +79,8 @@ function _runStockfish(fen, eloLimit, movetime) {
   return new Promise((resolve, reject) => {
     let sf;
     try {
-      sf = spawn('stockfish', [], { stdio: ['pipe', 'pipe', 'ignore'] });
+      const stockfishPath = process.env.STOCKFISH_PATH || '/usr/games/stockfish';
+      sf = spawn(stockfishPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
     } catch (e) {
       return reject(new Error(`Could not spawn stockfish: ${e.message}`));
     }

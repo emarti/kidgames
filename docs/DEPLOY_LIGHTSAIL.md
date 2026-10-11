@@ -98,8 +98,12 @@ Since the repo is public, `git clone` in the launch script should work as-is.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl git rsync
+sudo apt-get install -y ca-certificates curl git rsync stockfish
 ```
+
+Stockfish is used for chess hints and hard computer play. Debian and Ubuntu
+install it at `/usr/games/stockfish`; set `STOCKFISH_PATH` on the backend
+service if your executable lives elsewhere.
 
 Install Caddy:
 
@@ -201,6 +205,7 @@ Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/games/apps/ws
 Environment=NODE_ENV=production
+Environment=STOCKFISH_PATH=/usr/games/stockfish
 ExecStart=/usr/bin/env PORT=8080 /usr/bin/node src/server.js
 Restart=always
 RestartSec=2
@@ -323,6 +328,17 @@ quickest way to see what’s actually failing.
 
 ## Updating
 
+Existing instances created before Stockfish was added can be repaired once with:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y stockfish
+test -x /usr/games/stockfish
+sudo systemctl restart games-backend
+```
+
+The current restart helper performs this check and installation automatically.
+
 ```bash
 cd ~/games
 git pull
@@ -415,6 +431,10 @@ docker compose up --build
 - Backend flapping with `EADDRINUSE :::8080`: something already owns 8080. Ensure the unit sets the port, then reload+restart:
   - `sudo systemctl daemon-reload && sudo systemctl restart games-backend`
   - Find what owns 8080: `sudo ss -ltnp | grep ':8080'` (or `sudo lsof -iTCP:8080 -sTCP:LISTEN -n -P`)
+- Chess logs `spawn stockfish ENOENT`: install the package, verify
+  `/usr/games/stockfish` is executable, and restart `games-backend`. For a
+  non-standard installation, set `Environment=STOCKFISH_PATH=/path/to/stockfish`
+  with `sudo systemctl edit games-backend`.
 
 ## DNS notes
 

@@ -106,10 +106,10 @@ if ! id -u "$APP_USER" >/dev/null 2>&1; then
   useradd -m -s /bin/bash "$APP_USER"
 fi
 
-log "Installing base packages"
+log "Installing base packages and game engines"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl git rsync
+apt-get install -y ca-certificates curl git rsync stockfish
 
 log "Ensuring swap (prevents OOM during npm install/build)"
 ensure_swap

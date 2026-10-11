@@ -123,6 +123,7 @@ function withCchkSide(room, ws, actionFn) {
 
 /** Returns true if the computer should move next (works for all game types). */
 function _isComputerTurn(room, gameType, game) {
+  if (gameType === 'chess' && game.startingPreset === null) return false;
   const act = _actingColor(gameType, game);
   if (gameType === 'cchk') return room.state.cchkConfig?.computerColors?.includes(act) ?? false;
   return room.state.computer?.color === act;
@@ -607,6 +608,10 @@ export function createGameRoomHost() {
             CheckersSim.movePiece(room.state.game, ws.playerId, from, to)
           );
         } else if (room.state.gameType === 'chess') {
+          if (room.state.game.startingPreset === null) {
+            send(ws, { type: 'error', message: 'Choose a chess starting preset first' });
+            return;
+          }
           const promotion = msg.promotion ?? 'Q';
           result = withBothSide(room, ws, room.state.game.turn, () =>
             ChessSim.movePiece(room.state.game, ws.playerId, from, to, promotion)
@@ -748,7 +753,13 @@ export function createGameRoomHost() {
         else if (room.state.gameType === 'piratesbulgars') PiratesBulgarsSim.resetGame(room.state.game);
         else if (room.state.gameType === 'hex')      HexSim.resetGame(room.state.game);
         else if (room.state.gameType === 'checkers')  CheckersSim.resetGame(room.state.game);
-        else if (room.state.gameType === 'chess')       ChessSim.resetGame(room.state.game, msg.preset ?? undefined);
+        else if (room.state.gameType === 'chess') {
+          if (!ChessSim.isValidStartingPreset(msg.preset)) {
+            send(ws, { type: 'error', message: 'Invalid chess starting preset' });
+            return;
+          }
+          ChessSim.resetGame(room.state.game, msg.preset);
+        }
         else if (room.state.gameType === 'cchk')        CchkSim.resetGame(room.state.game, room.state.cchkConfig?.activeColors);
         room._computerMoveGen = (room._computerMoveGen ?? 0) + 1;
         room.state.tick++;

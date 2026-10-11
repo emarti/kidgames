@@ -69,10 +69,18 @@ main() {
   require_cmd rsync
   require_cmd systemctl
   require_cmd npm
+  require_cmd apt-get
 
   [[ -d "$APP_DIR/.git" ]] || die "Repo not found at $APP_DIR (expected a git checkout)"
 
   log "Using APP_DIR=$APP_DIR (user: $APP_USER)"
+
+  if [[ ! -x /usr/games/stockfish ]]; then
+    log "Installing Stockfish chess engine"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y stockfish
+  fi
 
   log "Installing backend deps"
   npm_install "$APP_DIR/apps/ws" server

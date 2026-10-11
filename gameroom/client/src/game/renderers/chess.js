@@ -97,6 +97,22 @@ function _displayRC(row, col) {
   return { row: 7 - row, col: 7 - col };
 }
 
+/** Convert a fixed display-square index to the corresponding board index. */
+export function boardIndexForDisplayIndex(displayIndex, flipped) {
+  return flipped ? 63 - displayIndex : displayIndex;
+}
+
+function _displayIndexToBoardIndex(displayIndex) {
+  return boardIndexForDisplayIndex(displayIndex, _flipped);
+}
+
+/** Pixel center of a fixed display-square index (independent of orientation). */
+function _displayPx(displayIndex) {
+  const { row, col } = _toRC(displayIndex);
+  const cs = _cellSize();
+  return { x: _bx + (col + 0.5) * cs, y: _by + (row + 0.5) * cs };
+}
+
 function _squareRect(i) {
   const { row, col } = _toRC(i);
   const view = _displayRC(row, col);
@@ -473,13 +489,12 @@ function _buildHitZones() {
   for (const z of _hitZones) if (z && z.destroy) z.destroy();
   _hitZones = [];
   const hs = _hitHalfSize();
-  for (let i = 0; i < 64; i++) {
-    const { x, y } = _px(i);
+  for (let displayIndex = 0; displayIndex < 64; displayIndex++) {
+    const { x, y } = _displayPx(displayIndex);
     const zone = _scene.add.rectangle(x, y, hs * 2, hs * 2, 0x000000, 0)
       .setInteractive({ useHandCursor: true })
       .setDepth(15);
-    const cellIdx = i;
-    zone.on('pointerdown', () => _onZoneDown(cellIdx));
+    zone.on('pointerdown', () => _onZoneDown(_displayIndexToBoardIndex(displayIndex)));
     _hitZones.push(zone);
   }
 }
@@ -706,9 +721,8 @@ function _onZoneDown(i) {
   if (!g || g.gameOver || !ctx) return;
   if (_promoContainer) return; // promotion dialog open
 
-  const mySide      = ctx.mySide;
   const actingColor = g.turn;
-  if (mySide !== 'both' && mySide !== actingColor) return;
+  if (!ctx.canMove) return;
 
   const piece = g.board[i];
 
@@ -815,7 +829,7 @@ function _endDrag(toIdx) {
   const g   = _lastGameState;
   const ctx = _lastCtx;
   if (!g || g.gameOver || !ctx) return;
-  if (ctx.mySide !== 'both' && ctx.mySide !== g.turn) return;
+  if (!ctx.canMove) return;
 
   const piece = g.board[from];
   if (!piece || piece.color !== g.turn) { _selected = null; _redraw(); return; }
@@ -834,10 +848,13 @@ function _cancelDrag() {
 function _nearestCell(px, py) {
   let best = null, bestD = Infinity;
   const hs = _hitHalfSize();
-  for (let i = 0; i < 64; i++) {
-    const p = _px(i);
+  for (let displayIndex = 0; displayIndex < 64; displayIndex++) {
+    const p = _displayPx(displayIndex);
     const d = Math.hypot(px - p.x, py - p.y);
-    if (d < hs * 1.4 && d < bestD) { bestD = d; best = i; }
+    if (d < hs * 1.4 && d < bestD) {
+      bestD = d;
+      best = _displayIndexToBoardIndex(displayIndex);
+    }
   }
   return best;
 }

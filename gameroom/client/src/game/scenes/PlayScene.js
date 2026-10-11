@@ -75,9 +75,8 @@ export default class PlayScene extends NetScene {
     this._celebrationParticles = [];
     this._pendingGoInfo       = null;
     this._chessPanelObjects   = [];
-    this._chessFirstLoadInSession = false;  // Only show preset menu on very first load
-    this._chessPresetChosenForSession = false;
-    this._chessPresetOpenPending = false;
+    this._chessInitialPromptHandled = false;
+    this._chessPresetMenuMode = null;
     this._chessPresetOpenTimer = null;
   }
 
@@ -98,6 +97,9 @@ export default class PlayScene extends NetScene {
     this._celebrationTimer    = null;
     this._celebrationParticles = [];
     this._pendingGoInfo       = null;
+    this._chessInitialPromptHandled = false;
+    this._chessPresetMenuMode = null;
+    this._chessPresetOpenTimer = null;
 
     // Register shutdown so Phaser calls it when the scene stops.
     this.events.once('shutdown', this.shutdown, this);
@@ -234,9 +236,9 @@ export default class PlayScene extends NetScene {
 
   // ─── Chess preset selection menu ────────────────────────────────────────────
 
-  _showChessPresetMenu() {
+  _showChessPresetMenu(mode = 'manual') {
     this._hideChessPresetMenu();
-    this._chessPresetOpenPending = true;
+    this._chessPresetMenuMode = mode;
 
     const { width: W, height: H } = this.scale;
     const cx = W / 2;
@@ -388,11 +390,10 @@ export default class PlayScene extends NetScene {
       if (obj && obj.destroy) obj.destroy();
     }
     this._chessPresetOverlay = [];
+    this._chessPresetMenuMode = null;
   }
 
   _selectChessPreset(presetId) {
-    this._chessPresetChosenForSession = true;
-    this._chessPresetOpenPending = false;
     if (this._chessPresetOpenTimer) {
       this._chessPresetOpenTimer.remove(false);
       this._chessPresetOpenTimer = null;
@@ -917,9 +918,12 @@ export default class PlayScene extends NetScene {
   }
 
   _onChessNewGame() {
-    this._showConfirmDialog('New Game: Are you sure?', 'Yes', 'No', () => {
-      this._showChessPresetMenu();
-    });
+    if (this._chessPresetOpenTimer) {
+      this._chessPresetOpenTimer.remove(false);
+      this._chessPresetOpenTimer = null;
+    }
+    this._chessInitialPromptHandled = true;
+    this._showChessPresetMenu('manual');
   }
 
   // ─── Networking ──────────────────────────────────────────────────────────────
@@ -974,11 +978,6 @@ export default class PlayScene extends NetScene {
     this._prevTick        = -1;
     this._prevGameOver    = false;
 
-    // Auto-show chess preset menu only on the very first load of chess in this session.
-    if (gameType === 'chess' && !this._chessFirstLoadInSession) {
-      this._chessFirstLoadInSession = true;
-    }
-
     // Pass button visibility.
     this._passBtn.setVisible(renderer.showPassButton);
     if (!renderer.showPassButton) this._passBtn.disableInteractive();
@@ -1002,29 +1001,36 @@ export default class PlayScene extends NetScene {
     const renderer = this._activeRenderer;
     if (!renderer) return;
 
-    // Auto-show chess start screen on the very first load of chess (fresh game, no moves yet).
-    // Hide preset menu if game starts (tick > 0) or if switching away from chess.
-    if (this._chessFirstLoadInSession && gameType === 'chess' && gameState.tick === 0) {
-      this._chessFirstLoadInSession = false;  // Reset so we don't show it again
-      if (!this._chessPresetChosenForSession) {
-        this._chessPresetOpenPending = true;
-        // Defer so the board draws first, then overlay appears on top.
-        this._chessPresetOpenTimer = this.time.delayedCall(50, () => {
-          this._chessPresetOpenTimer = null;
-          if (
-            this._activeGameType === 'chess' &&
-            this._chessPresetOpenPending &&
-            !this._chessPresetChosenForSession
-          ) {
-            this._showChessPresetMenu();
-          }
-        });
-      }
-    } else if (gameType === 'chess' && gameState.tick > 0) {
-      // Game has started, hide the preset menu if it's still showing
+    // The server marks an unconfigured chess board with startingPreset=null.
+    // Only player 1 receives the automatic initial chooser; joining players
+    // simply render the shared position already chosen for the room.
+    const shouldPromptForInitialPreset = gameType === 'chess' &&
+      gameState.startingPreset === null && myPid === 1;
+    if (shouldPromptForInitialPreset && !this._chessInitialPromptHandled) {
+      this._chessInitialPromptHandled = true;
+      // Defer so the board draws first, then overlay appears on top.
+      this._chessPresetOpenTimer = this.time.delayedCall(50, () => {
+        this._chessPresetOpenTimer = null;
+        const latest = this.game.net.latestState;
+        if (
+          this._activeGameType === 'chess' &&
+          latest?.game?.startingPreset === null &&
+          this.game.net.playerId === 1 &&
+          this._chessPresetMenuMode === null
+        ) {
+          this._showChessPresetMenu('initial');
+        }
+      });
+    } else if (
+      gameType === 'chess' &&
+      gameState.startingPreset !== null &&
+      this._chessPresetMenuMode === 'initial'
+    ) {
+      // Close only the automatic prompt after a shared selection. A deliberate
+      // New Game menu remains open until its player chooses a position.
       this._hideChessPresetMenu();
     } else if (gameType !== 'chess' && this._chessPresetOverlay?.length > 0) {
-      // Switched away from chess, hide any menu
+      // Switched away from chess, hide any menu.
       this._hideChessPresetMenu();
     }
 
@@ -1032,7 +1038,10 @@ export default class PlayScene extends NetScene {
     const actingColor = (gameType === 'morris' && gameState.phase === 'removing')
       ? gameState.pendingRemove
       : gameState.turn;
-    const canMove = (mySide === 'both' || mySide === 'all' || mySide === actingColor) && !gameState.gameOver;
+    const setupReady = gameType !== 'chess' || gameState.startingPreset !== null;
+    const canMove = setupReady &&
+      (mySide === 'both' || mySide === 'all' || mySide === actingColor) &&
+      !gameState.gameOver;
     const ctx = { myPid, mySide, canMove };
 
     // Clear hint on new tick.
@@ -1371,51 +1380,6 @@ export default class PlayScene extends NetScene {
       this._gameOverlay.destroy(true);
       this._gameOverlay = null;
     }
-  }
-
-  _showConfirmDialog(message, yesLabel, noLabel, onYes) {
-    if (this._gameOverlay) return;  // Already showing a dialog
-    const { width: W, height: H } = this.scale;
-    const cx = W / 2;
-    const cy = H / 2;
-
-    this._gameOverlay = this.add.container(0, 0);
-
-    const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.72).setOrigin(0, 0).setInteractive();
-    this._gameOverlay.add(dim);
-
-    const panelW = Math.min(W * 0.82, 360);
-    const panelH = 140;
-    const panel = this.add.rectangle(cx, cy, panelW, panelH, 0x16213e)
-      .setStrokeStyle(3, 0xffd700);
-    this._gameOverlay.add(panel);
-
-    this._gameOverlay.add(this.add.text(cx, cy - 28, message, {
-      ...FONT, fontSize: '20px', color: '#ffd700', fontStyle: 'bold',
-    }).setOrigin(0.5));
-
-    const btnW = 80;
-    const btnGap = 20;
-    const yesBtn = this.add.text(cx - btnW - btnGap / 2, cy + 32, yesLabel, {
-      ...FONT, fontSize: '16px', color: '#ffffff',
-      backgroundColor: '#2a5c2a', padding: { x: 16, y: 8 },
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    yesBtn.on('pointerover', () => yesBtn.setBackgroundColor('#3a8c3a'));
-    yesBtn.on('pointerout', () => yesBtn.setBackgroundColor('#2a5c2a'));
-    yesBtn.on('pointerdown', () => {
-      this._hideOverlay();
-      if (onYes) onYes();
-    });
-    this._gameOverlay.add(yesBtn);
-
-    const noBtn = this.add.text(cx + btnW + btnGap / 2, cy + 32, noLabel, {
-      ...FONT, fontSize: '16px', color: '#ffffff',
-      backgroundColor: '#333333', padding: { x: 16, y: 8 },
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    noBtn.on('pointerover', () => noBtn.setBackgroundColor('#555555'));
-    noBtn.on('pointerout', () => noBtn.setBackgroundColor('#333333'));
-    noBtn.on('pointerdown', () => this._hideOverlay());
-    this._gameOverlay.add(noBtn);
   }
 
   // ─── Hint ───────────────────────────────────────────────────────────────────

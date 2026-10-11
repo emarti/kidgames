@@ -84,7 +84,8 @@ Side selection happens inside PlayScene via the persistent right-side panel.
 ### Universal game actions
 - `undo_move` — undo last move; players only
 - `redo_move` — redo (checkers, hex; where supported)
-- `restart` — reset to new game, keep connections; players only
+- `restart` — reset to new game, keep connections; players only. Chess requires
+  `{ preset: 'standard'|'kqq_vs_k'|'krr_vs_k'|'krq_vs_k'|'kq_vs_k' }`.
 - `request_hint` — ask for move suggestion; hint broadcast to all players
 
 ### Computer player
@@ -172,6 +173,15 @@ Side selection happens inside PlayScene via the persistent right-side panel.
 - On timeout, process/file error, or invalid output, fallback selects the nearest-to-center **legal** move (including suicide and Ko checks), or passes if no legal placement exists.
 - The room host has a final failsafe: a rejected suggestion is replaced by a legal fallback or pass, then broadcast normally, so an engine failure cannot leave the game stuck on the computer's turn.
 - Empty board: tengen immediately.
+
+### Chess — hybrid minimax/Stockfish
+- `game.startingPreset` is `null` until player 1 chooses the initial board, then
+  records the selected preset ID so joining clients do not reopen the chooser.
+- Human and computer moves remain disabled while the initial preset is pending.
+- Easy and medium computer play use the built-in minimax implementation.
+- Hard play and hints use `/usr/games/stockfish`; override with the
+  `STOCKFISH_PATH` environment variable.
+- Stockfish process errors and timeouts fall back to minimax.
 
 ### All other games — JS MCTS via `mcts_worker.js`
 - Each hint file exports `suggestMove(state)` (synchronous).

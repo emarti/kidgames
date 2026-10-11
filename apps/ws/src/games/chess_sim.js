@@ -78,6 +78,12 @@ const ENDGAME_PRESETS = {
   },
 };
 
+export const CHESS_PRESET_IDS = Object.freeze(Object.keys(ENDGAME_PRESETS));
+
+export function isValidStartingPreset(presetId) {
+  return typeof presetId === 'string' && CHESS_PRESET_IDS.includes(presetId);
+}
+
 /** Build a board from a preset definition. */
 function _buildPresetBoard(preset) {
   const board = Array(64).fill(null);
@@ -87,7 +93,8 @@ function _buildPresetBoard(preset) {
 }
 
 export function newGameState(presetId) {
-  const preset = presetId && ENDGAME_PRESETS[presetId];
+  const startingPreset = isValidStartingPreset(presetId) ? presetId : null;
+  const preset = startingPreset ? ENDGAME_PRESETS[startingPreset] : null;
 
   const board = preset
     ? _buildPresetBoard(preset)
@@ -103,6 +110,7 @@ export function newGameState(presetId) {
   const noCastle = !!preset;
   const state = {
     board,
+    startingPreset,
     turn:           'white',
     castlingRights: {
       white: { kSide: !noCastle, qSide: !noCastle },
