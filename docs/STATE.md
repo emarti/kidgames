@@ -101,3 +101,19 @@ Player state (Archimedes):
 - `cursorX`, `cursorY`
 - `heldObjectId`
 
+
+## Race
+
+Broadcast state is the compact `clientState()` view (see `docs/race_LLM.md`):
+- `phase`: `grid|countdown|racing|finished`
+- `trackId`: `daytona|monaco`; `laps`: `3|5|7`
+- `countdownEndsAt`, `raceStartedAt`, `serverTime` (ms, server clock)
+- `finishOrder`: player ids in finishing order
+- `cones`: `{ id, s, lane, knockedAt?, knockVx?, knockVy?, knockSpin?, hitBy? }`
+- `itemSpots`: `{ s, lanes: [{ kind: 'solar'|'fire'|'rain', takenAt? } x3] }`
+
+Player state (Race):
+- `dist`: total distance from the start line (negative on the grid); `lap = floor(dist / lapLength)`
+- `lane`: continuous `0` (far) .. `2` (near), rounded to 0.01; `speed`; `place`; `finished`, `finishTimeMs`
+- `heldItem`, and effect timestamps `solarUntil`, `fireUntil`, `rainUntil`, `airUntil`, `slingUntil`, `slingBoostUntil`
+- `color`: `blue|red|silver|gold|yellow`; `carType`: `civic|hotdog|bumper|semi`

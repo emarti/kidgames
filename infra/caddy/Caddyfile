@@ -80,6 +80,9 @@
     @submarineNoSlash path /games/submarine
     redir @submarineNoSlash /games/submarine/ 308
 
+    @raceNoSlash path /games/race
+    redir @raceNoSlash /games/race/ 308
+
     # WebSocket endpoint (reverse-proxied to the game server)
     handle /games/snake/ws* {
       reverse_proxy {$GAMES_BACKEND:games-backend:8080}
@@ -126,6 +129,10 @@
     }
 
     handle /games/submarine/ws* {
+      reverse_proxy {$GAMES_BACKEND:games-backend:8080}
+    }
+
+    handle /games/race/ws* {
       reverse_proxy {$GAMES_BACKEND:games-backend:8080}
     }
 

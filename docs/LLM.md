@@ -3,8 +3,8 @@
 **Start here.** This file is the master index for all documentation in this repo. Read this first, then follow the links relevant to your task.
 
 This repo contains two kinds of games:
-1. **Game Room** — a multi-player board games platform (Go, Checkers, Morris, Hex, Fox & Geese, Pirates & Bulgars) with shared room infrastructure, side selection, computer players, and hints.
-2. **Standalone arcade/learning games** — kid-friendly standalone games designed for a 5-year-old audience (Snake, Maze, Wallmover, Comet, Archimedes, Fling, Alphabet, Typing, Submarine).
+1. **Game Room** — a multi-player board games platform (Go, Chess, Checkers, Chinese Checkers, Morris, Hex, Fox & Geese, Pirates & Bulgars) with shared room infrastructure, side selection, computer players, and hints.
+2. **Standalone arcade/learning games** — kid-friendly standalone games designed for a 5-year-old audience (Snake, Maze, Wallmover, Comet, Archimedes, Fling, Alphabet, Typing, PacFriends, Submarine, Race).
 
 All games are server-authoritative, use 4-digit room codes for up to 4 players, and run via Docker.
 
@@ -23,7 +23,7 @@ The standalone co-op games additionally follow:
 - **Shared progress**: state changes are visible to and shared by everyone.
 - **Forgiving loops**: failure should be recoverable and non-punitive.
 
-Submarine is the exception: it is soft PvP hunt-and-evade, but still uses forgiving loops, infinite lives, and no chat.
+Submarine and Race are the exceptions: Submarine is soft PvP hunt-and-evade and Race is a soft race (real places, but everyone finishes and gets the podium, with catch-up help for trailing cars). Both still use forgiving loops and no chat.
 
 ---
 
@@ -69,7 +69,9 @@ Submarine is the exception: it is soft PvP hunt-and-evade, but still uses forgiv
 - `docs/fling_LLM.md` — cooperative projectile game across 7 planets
 - `docs/alphabet_LLM.md` — alphabet learning game
 - `docs/typing_LLM.md` — typing practice game
+- `docs/pacfriends_LLM.md` — co-op Pac-Man-style maze game
 - `docs/submarine_LLM.md` — soft PvP submarine/boat hunt-and-evade game
+- `docs/race_LLM.md` — side-scrolling kart race with items, cones, bumps, slingshots and tunnels
 
 ### Deployment
 - `docs/DEPLOY_LIGHTSAIL.md` — AWS Lightsail deployment guide
@@ -85,6 +87,8 @@ Submarine is the exception: it is soft PvP hunt-and-evade, but still uses forgiv
 ### Standalone arcade/learning game
 - Server: `apps/ws/src/games/<game>.js` (host) + `<game>_sim.js` (sim); register in `server.js`
 - Client: `<game>/client/` (Vite + Phaser); add `<game>-client-build` stage in `Dockerfile`; copy to `gateway` under `/srv/games/<game>/`
+- Routing: add the `@<game>NoSlash` redirect and `handle /games/<game>/ws*` proxy in `infra/caddy/Caddyfile`; add a card to `infra/site/games/index.html`
+- **Lightsail (required)**: add the client `npm_install` + `VITE_BASE=/games/<game>/` build, the `/srv/games/<game>` mkdir entry, and the `rsync` of `dist/` to BOTH `infra/lightsail/lightsail_restart.sh` and `infra/lightsail/lightsail_boot.sh` (production builds clients outside Docker)
 - Docs: create `docs/<game>_LLM.md`
 
 ### Game Room board game

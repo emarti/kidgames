@@ -175,9 +175,11 @@ su - "$APP_USER" -c "cd '$APP_DIR/pacfriends/client' && NODE_OPTIONS=--max-old-s
 
 npm_install "$APP_DIR/submarine/client" client
 su - "$APP_USER" -c "cd '$APP_DIR/submarine/client' && NODE_OPTIONS=--max-old-space-size=$BUILD_MAX_OLD_SPACE_MB VITE_BASE=/games/submarine/ npm run build"
+npm_install "$APP_DIR/race/client" client
+su - "$APP_USER" -c "cd '$APP_DIR/race/client' && NODE_OPTIONS=--max-old-space-size=$BUILD_MAX_OLD_SPACE_MB VITE_BASE=/games/race/ npm run build"
 
 log "Deploying static files to /srv"
-mkdir -p /srv/games /srv/games/snake /srv/games/maze /srv/games/comet /srv/games/wallmover /srv/games/archimedes /srv/games/fling /srv/games/typing /srv/games/gameroom /srv/games/alphabet /srv/games/pacfriends /srv/games/submarine
+mkdir -p /srv/games /srv/games/snake /srv/games/maze /srv/games/comet /srv/games/wallmover /srv/games/archimedes /srv/games/fling /srv/games/typing /srv/games/gameroom /srv/games/alphabet /srv/games/pacfriends /srv/games/submarine /srv/games/race
 rsync -a --delete "$APP_DIR/infra/site/games/" /srv/games/
 rsync -a --delete "$APP_DIR/snake/client/dist/" /srv/games/snake/
 rsync -a --delete "$APP_DIR/maze/client/dist/" /srv/games/maze/
@@ -190,6 +192,7 @@ rsync -a --delete "$APP_DIR/gameroom/client/dist/" /srv/games/gameroom/
 rsync -a --delete "$APP_DIR/alphabet/client/dist/" /srv/games/alphabet/
 rsync -a --delete "$APP_DIR/pacfriends/client/dist/" /srv/games/pacfriends/
 rsync -a --delete "$APP_DIR/submarine/client/dist/" /srv/games/submarine/
+rsync -a --delete "$APP_DIR/race/client/dist/" /srv/games/race/
 chmod -R a+rX /srv
 
 log "Installing Caddyfile"

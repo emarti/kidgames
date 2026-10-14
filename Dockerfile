@@ -254,6 +254,28 @@ RUN cd submarine/client && npm run build
 
 
 ########################
+# Race client build
+########################
+FROM node:20-slim AS race-client-build
+
+WORKDIR /repo
+
+# Shared local package dependency used by clients
+COPY packages/touch-controls/ ./packages/touch-controls/
+
+# Install deps (cache-friendly)
+COPY race/client/package*.json ./race/client/
+RUN cd race/client && npm install --no-audit --no-fund
+
+# App source
+COPY race/client/ ./race/client/
+
+# Host race under /games/race/
+ENV VITE_BASE=/games/race/
+RUN cd race/client && npm run build
+
+
+########################
 # Gateway (Caddy) image
 ########################
 FROM caddy:2-alpine AS gateway
@@ -309,6 +331,10 @@ COPY --from=pacfriends-client-build /repo/pacfriends/client/dist/ /srv/games/pac
 # Submarine client build output lives at /games/submarine/
 RUN mkdir -p /srv/games/submarine
 COPY --from=submarine-client-build /repo/submarine/client/dist/ /srv/games/submarine/
+
+# Race client build output lives at /games/race/
+RUN mkdir -p /srv/games/race
+COPY --from=race-client-build /repo/race/client/dist/ /srv/games/race/
 
 # Caddy config
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
