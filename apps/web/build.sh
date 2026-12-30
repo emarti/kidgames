@@ -56,4 +56,13 @@ rm -rf "$OUT_DIR/games/wallmover"
 mkdir -p "$OUT_DIR/games/wallmover"
 cp -a "$ROOT_DIR/wallmover/client/dist/." "$OUT_DIR/games/wallmover/"
 
+# Piano includes the keyboard samples and recorded question prompts.
+(
+  cd "$ROOT_DIR/piano/client"
+  npm install --no-audit --no-fund
+  VITE_BASE=/games/piano/ npm run build
+)
+mkdir -p "$OUT_DIR/games/piano"
+cp -a "$ROOT_DIR/piano/client/dist/." "$OUT_DIR/games/piano/"
+
 echo "Built static site into: $OUT_DIR"

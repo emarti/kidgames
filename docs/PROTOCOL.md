@@ -85,6 +85,7 @@ Each game's full message set (including game-specific input actions and state fi
 - `docs/comet_LLM.md`
 - `docs/archimedes_LLM.md`
 - `docs/fling_LLM.md`
+- `docs/piano_LLM.md` (event-driven state updates)
 
 ## Backwards compatibility
 

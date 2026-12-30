@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Piano</title>
+  <link rel="icon" href="./cover.svg">
+</head>
+<body>
+  <div id="sky" aria-hidden="true"></div>
+  <header>
+    <a href="/games/" aria-label="Back to games" class="brand">
+      <svg viewBox="0 0 52 42" fill="#233d59"><rect x="1" y="1" width="50" height="40" rx="10"/><rect x="5" y="8" width="42" height="27" rx="4" fill="white"/><path d="M11 8h7v16h-7zm11 0h7v16h-7zm12 0h7v16h-7z"/><path stroke="#233d59" d="M15 20v16m11 0V20m11 0v16"/></svg>
+      Piano
+    </a>
+    <div class="progress">
+      <button id="level" disabled>Level 1</button>
+      <div id="steps"></div><span id="count"></span>
+    </div>
+    <div class="tools">
+      <button id="room" disabled><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="7" r="4"/><circle cx="18" cy="8" r="3"/><path d="M2 20v-3a7 5 0 0 1 14 0v3zm14-7q7-1 7 5v2h-5v-3z"/></svg><span>Room</span></button>
+      <button id="pause" disabled aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section id="paper">
+      <img class="bird" src="./cover.svg" alt="">
+      <div id="category"></div>
+      <div class="question">
+        <h1 id="prompt">Connecting…</h1>
+        <button id="read" aria-label="Read question aloud" title="Read question aloud" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M2 8h4l6-5v18l-6-5H2Z"/><path d="M15 8q4 4 0 8m3-11q7 7 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div id="speechError" role="status" hidden>Read aloud needs a voice on this device.</div>
+      <div class="exercise">
+        <div id="music"></div>
+        <div id="controls"></div>
+      </div>
+      <div id="feedback" role="status"></div>
+      <div id="actions">
+        <div id="answers"></div>
+        <button id="next" disabled>Next <span>➜</span></button>
+      </div>
+    </section>
+    <section id="piano">
+      <div class="rail">
+        <span id="caption">Try the keys</span>
+        <label><input id="names" type="checkbox" autocomplete="off"> Note names</label>
+      </div>
+      <div id="keys" aria-label="Piano keys"></div>
+    </section>
+  </main>
+  <dialog id="levels">
+    <button class="close" aria-label="Close">×</button>
+    <h2>Choose a level</h2>
+    <label><input type="checkbox" id="songs"> Practice missing-note songs</label>
+    <div id="list"></div>
+  </dialog>
+  <dialog id="rooms">
+    <button class="close" aria-label="Close">×</button>
+    <h2>Play together</h2>
+    <p id="share"></p>
+    <form><input id="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="0000" aria-label="Room code" required>
+      <button class="play">Join room</button></form>
+    <p id="error" role="alert"></p>
+    <button id="new">New room</button>
+  </dialog>
+  <dialog id="paused">
+    <h2>Paused</h2>
+    <button id="resume" class="play">Resume</button>
+    <button id="restart">Restart level</button>
+  </dialog>
+  <div id="connection" role="status" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

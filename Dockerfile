@@ -172,6 +172,25 @@ RUN cd typing/client && npm run build
 
 
 ########################
+# Piano client build
+########################
+FROM node:20-slim AS piano-client-build
+
+WORKDIR /repo
+
+# Install deps (cache-friendly)
+COPY piano/client/package*.json ./piano/client/
+RUN cd piano/client && npm install --no-audit --no-fund
+
+# App source
+COPY piano/client/ ./piano/client/
+
+# Host piano under /games/piano/
+ENV VITE_BASE=/games/piano/
+RUN cd piano/client && npm run build
+
+
+########################
 # Game Room client build
 ########################
 FROM node:20-slim AS gameroom-client-build
@@ -312,6 +331,10 @@ COPY --from=fling-client-build /repo/fling/client/dist/ /srv/games/fling/
 # Typing client build output lives at /games/typing/
 RUN mkdir -p /srv/games/typing
 COPY --from=typing-client-build /repo/typing/client/dist/ /srv/games/typing/
+
+# Piano client build output lives at /games/piano/
+RUN mkdir -p /srv/games/piano
+COPY --from=piano-client-build /repo/piano/client/dist/ /srv/games/piano/
 
 # Go client build output lives at /games/go/ (legacy — served by go host)
 # REMOVED: go/ renamed to gameroom/

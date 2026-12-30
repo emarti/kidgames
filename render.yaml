@@ -14,8 +14,8 @@ services:
   - type: static
     name: kidgames-web
     runtime: static
-    rootDir: apps/web
-    buildCommand: bash ./build.sh
+    # The client sources and portal live outside apps/web.
+    buildCommand: bash apps/web/build.sh
     staticPublishPath: apps/web/dist
     autoDeployTrigger: commit
     envVars:

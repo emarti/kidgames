@@ -8,6 +8,7 @@ This repo can be deployed to a single Lightsail **Instance** (VM) without Docker
   - `/games/comet/ws` → unified games backend
   - `/games/archimedes/ws` → unified games backend
   - `/games/wallmover/ws` → unified games backend
+  - `/games/piano/ws` → unified games backend
 - One Node.js backend runs under `systemd`
 
 ## Endpoints
@@ -49,6 +50,8 @@ sudo systemctl restart games-backend
 - `/games/archimedes/ws` (Archimedes WebSocket)
 - `/games/wallmover/` (Wallmover client)
 - `/games/wallmover/ws` (Wallmover WebSocket)
+- `/games/piano/` (Piano client)
+- `/games/piano/ws` (Piano WebSocket)
 
 ## 0) Create the Lightsail instance + networking
 
@@ -146,6 +149,7 @@ cd ~/games
 (cd comet/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/comet/ npm run build)
 (cd archimedes/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/archimedes/ npm run build)
 (cd wallmover/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/wallmover/ npm run build)
+(cd piano/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/piano/ npm run build)
 ```
 
 If `npm install` gets killed during client install/build, that’s usually an out-of-memory kill on small instances.
@@ -159,13 +163,14 @@ If `vite build` fails with `JavaScript heap out of memory`, increase Node’s he
 ### 4) Deploy static files
 
 ```bash
-sudo mkdir -p /srv/games /srv/games/snake /srv/games/maze /srv/games/comet /srv/games/archimedes /srv/games/wallmover
+sudo mkdir -p /srv/games /srv/games/snake /srv/games/maze /srv/games/comet /srv/games/archimedes /srv/games/wallmover /srv/games/piano
 sudo rsync -a --delete ~/games/infra/site/games/ /srv/games/
 sudo rsync -a --delete ~/games/snake/client/dist/ /srv/games/snake/
 sudo rsync -a --delete ~/games/maze/client/dist/ /srv/games/maze/
 sudo rsync -a --delete ~/games/comet/client/dist/ /srv/games/comet/
 sudo rsync -a --delete ~/games/archimedes/client/dist/ /srv/games/archimedes/
 sudo rsync -a --delete ~/games/wallmover/client/dist/ /srv/games/wallmover/
+sudo rsync -a --delete ~/games/piano/client/dist/ /srv/games/piano/
 sudo chmod -R a+rX /srv
 ```
 
@@ -247,6 +252,8 @@ curl -I http://127.0.0.1/games/maze/
 curl -I http://127.0.0.1/games/comet/
 curl -I http://127.0.0.1/games/archimedes/
 curl -I http://127.0.0.1/games/wallmover/
+curl -I http://127.0.0.1/games/piano/
+```
 
 WebSocket routing sanity (expects `101 Switching Protocols`). Use `--resolve` so TLS SNI matches the real hostname (don’t use `https://127.0.0.1/...` directly):
 
@@ -255,14 +262,13 @@ curl -vk --http1.1 --resolve brillanmarti.com:443:127.0.0.1 \
   -H 'Connection: Upgrade' \
   -H 'Upgrade: websocket' \
   -H 'Sec-WebSocket-Version: 13' \
-  -H 'Sec-WebSocket-Key: SGVsbG8sIHdvcmxkIQ==' \
-  https://brillanmarti.com/games/wallmover/ws
-```
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+  https://brillanmarti.com/games/piano/ws
 ```
 
 End-to-end sanity (browser):
 
-- Visit `/games/` → open Snake/Maze.
+- Visit `/games/` and open Snake, Maze or Piano. In Piano, verify a room code appears, then tap the speaker and Listen to check narration and piano playback.
 - Create a room and join it from a second browser.
 
 If you see `Missing hello handshake` in WS logs, it usually means something is connecting to the backend without the initial hello message.
@@ -347,7 +353,7 @@ git pull
 # rebuilds clients, rsyncs to /srv, and restarts services.
 sudo -E bash infra/lightsail/lightsail_restart.sh
 
-# Manual steps (equivalent to the restart script):
+# The manual example below covers a subset of games. Use the helper for the full site.
 
 # Prefer npm ci when package-lock.json exists; otherwise use npm install.
 (cd apps/ws && (test -f package-lock.json && npm ci --omit=dev || npm install --omit=dev))
@@ -357,6 +363,7 @@ sudo -E bash infra/lightsail/lightsail_restart.sh
 (cd comet/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/comet/ npm run build)
 (cd archimedes/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/archimedes/ npm run build)
 (cd wallmover/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/wallmover/ npm run build)
+(cd piano/client && (test -f package-lock.json && npm ci || npm install) && VITE_BASE=/games/piano/ npm run build)
 
 sudo rsync -a --delete ~/games/infra/site/games/ /srv/games/
 sudo rsync -a --delete ~/games/snake/client/dist/ /srv/games/snake/
@@ -364,9 +371,14 @@ sudo rsync -a --delete ~/games/maze/client/dist/ /srv/games/maze/
 sudo rsync -a --delete ~/games/comet/client/dist/ /srv/games/comet/
 sudo rsync -a --delete ~/games/archimedes/client/dist/ /srv/games/archimedes/
 sudo rsync -a --delete ~/games/wallmover/client/dist/ /srv/games/wallmover/
+sudo rsync -a --delete ~/games/piano/client/dist/ /srv/games/piano/
 
 sudo systemctl restart games-backend caddy
 ```
+
+Piano bundles its recordings from `piano/client/src/prompts/` and its sampled
+keyboard from `piano/client/src/kawai.mp3` during the Vite build. Both Lightsail
+scripts copy the full `dist/` directory. No audio generation runs on the VM.
 
 ## One-time asset generation (Cartesia TTS audio)
 

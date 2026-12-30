@@ -6,7 +6,7 @@ This repo is set up to deploy as:
 - **Render Web Service**: runs a single Node WebSocket backend for all games (`apps/ws`).
 
 The clients talk to the backend using a required WebSocket **hello handshake**:
-`{ "type": "hello", "gameId": "snake"|"maze", "protocol": 1 }`.
+`{ "type": "hello", "gameId": "snake"|"maze"|"piano", "protocol": 1 }`.
 
 Room codes are **digits-only**: `0000`–`9999`.
 
@@ -39,9 +39,9 @@ The WebSocket URL will be:
 
 Create a new **Static Site** in Render:
 
-- **Root Directory**: `apps/web`
-- **Build Command**: `bash ./build.sh`
-- **Publish Directory**: `dist`
+- **Root Directory**: leave blank to include the game clients at the repository root
+- **Build Command**: `bash apps/web/build.sh`
+- **Publish Directory**: `apps/web/dist`
 
 ### Environment variable (important)
 
@@ -58,7 +58,7 @@ Why: the default production WS URL in the clients is same-origin (`/games/<game>
 ## 3) Verifying after deploy
 
 - Open your Static Site URL and go to `/games/`.
-- Launch Snake and Maze.
+- Launch Snake, Maze and Piano. In Piano, tap the speaker to verify the recorded question plays.
 - Create a room (you should see a 4-digit code).
 - Join the room from another browser/device using the same 4 digits.
 

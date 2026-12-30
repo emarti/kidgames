@@ -117,3 +117,12 @@ Player state (Race):
 - `lane`: continuous `0` (far) .. `2` (near), rounded to 0.01; `speed`; `place`; `finished`, `finishTimeMs`
 - `heldItem`, and effect timestamps `solarUntil`, `fireUntil`, `rainUntil`, `airUntil`, `slingUntil`, `slingBoostUntil`
 - `color`: `blue|red|silver|gold|yellow`; `carType`: `civic|hotdog|bumper|semi`
+
+## Piano
+
+Piano sends a snapshot on room and lesson changes. See `docs/piano_LLM.md`.
+- `round` identifies the question instance, `level` ranges from 1 to 5.
+- `songsOnly`, `bonus` (optional four-gap set after level 5), `index` (zero-based), `total`, `question` (null when complete).
+- `choice`, `feedback` (null, right or retry), `slot` and `fills` (pitches or null).
+- `lessonTotal` is the original length. `missed` lists zero-based first-attempt misses. During `review`, `index` and `total` refer to a shorter round of related questions. The final song in a mixed lesson is scored when checked and can return with empty gaps. Songs-only practice uses immediate corrections only.
+- For picture answers, `question.examples[i]` is the button for `question.choices[i]`. The IDs remain internal. Preview controls play locally. Ear training exposes only the target for playback.

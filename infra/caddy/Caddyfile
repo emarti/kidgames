@@ -65,6 +65,9 @@
     @typingNoSlash path /games/typing
     redir @typingNoSlash /games/typing/ 308
 
+    @pianoNoSlash path /games/piano
+    redir @pianoNoSlash /games/piano/ 308
+
     @alphabetNoSlash path /games/alphabet
     redir @alphabetNoSlash /games/alphabet/ 308
 
@@ -109,6 +112,10 @@
     }
 
     handle /games/typing/ws* {
+      reverse_proxy {$GAMES_BACKEND:games-backend:8080}
+    }
+
+    handle /games/piano/ws* {
       reverse_proxy {$GAMES_BACKEND:games-backend:8080}
     }
 
